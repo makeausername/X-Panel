@@ -1,0 +1,51 @@
+import {useState} from 'react'
+import {House,Store,MonitorSmartphone,ReceiptText,LifeBuoy,Bell,Gift,Shield,ArrowRight,BookOpen,Check,Download} from 'lucide-react'
+import {mount,Globe} from '../shared/app'
+import {Button,Badge,Table,Panel,Stats,pass,t,date,money,dataSize,bilingual,lang,fmtID} from '../shared/ui'
+import {Account,Tickets,Orders,Ledger} from '../shared/pages'
+import type {PageProps,Service} from '../shared/model'
+
+function resetDate(a:Service){
+ const begin=new Date(a.starts),dt=new Date(a.cycle_start)
+ dt.setUTCDate(1);dt.setUTCMonth(dt.getUTCMonth()+1)
+ dt.setUTCDate(Math.min(begin.getUTCDate(),new Date(Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()+1,0)).getUTCDate()))
+ return new Date(Math.min(+dt,+new Date(a.ends))).toISOString()
+}
+function Portal(props:PageProps){
+ const {s,page,go,ask}=props,me=s.me![0],brand=s.settings[0],a=s.services?.[0],plan=s.plans.find(p=>p.id===a?.plan)
+ const [platform,choose]=useState("Windows")
+ const note=bilingual(brand.notice,brand.notice_en),guide=bilingual(brand.guide,brand.guide_en)
+ const state=me.suspended?"paused":!a?"noService":a.used>=a.quota?"exhausted":"active"
+ const wallet=<Stats items={s.wallet?.length?s.wallet.map(x=>["wallet",money(x.balance,x.currency)]):[["wallet","—"]]}/>
+ switch(page){
+ case "account":return <Account {...props}/>
+ case "shop":return <><p>{t("quote")}</p><div className="plans">
+ {s.plans.map(p=><section className="plan" key={p.id}>
+ <h2>{bilingual(p.name,p.en)}</h2><strong>{money(p.price,p.currency)}</strong><small>{p.months} {t("month")}</small>
+ {[dataSize(p.quota)+" / "+(lang()==="zh-CN"?"月":"month"),p.speed+" Mbps",t("devicesN")+" · "+p.devices].map(v=><p key={v}><Check/>{v}</p>)}
+ <Button disabled={me.suspended||!brand.payments||!!a&&a.plan!==p.id} onClick={()=>ask({title:a?"renew":"buy",action:"order",hint:bilingual(p.name,p.en)+" · "+money(p.price,p.currency)+"\n"+t("quote"),fields:[["coupon","coupon"]],data:{id:p.id,revision:p.revision,key:crypto.randomUUID()},after:()=>go("orders")})}>{t(a&&a.plan===p.id?"renew":"buy")}<ArrowRight/></Button></section>)}
+ </div>{!s.plans.length&&<p className="empty">{t("empty")}</p>}{!brand.payments&&<p role="alert">{t("channel")}</p>}</>
+ case "orders":return <>{wallet}<Orders {...props}/><Ledger s={s}/></>
+ case "devices":return <Panel title="devices" tools={<Button onClick={()=>ask({action:"device",title:"device",fields:[["name","device"]]})}>{t("create")}</Button>}>
+ <Table heads={["device","created","action"]} rows={s.devices!.map(d=>[d.label,date(d.created),<Button variant="danger" onClick={()=>ask({action:"remove",title:"remove",hint:d.label,data:{id:d.id}})}>{t("remove")}</Button>])}/>
+ <p>{t("credHint")}</p><Button variant="outline" onClick={()=>ask({title:"credential",action:"credential",fields:[pass],hint:t("credHint")})}>{t("credential")}</Button>
+ </Panel>
+ case "guide":return <><Panel title="step1"><div className="actions">{["Windows","macOS","Android","iOS","Linux"].map(p=><Button key={p} variant={p===platform?"primary":"outline"} onClick={()=>choose(p)}>{p}</Button>)}</div></Panel>
+ <Panel title="step2"><h3>{platform}</h3><p>{guide}</p>{brand.link?<Button asChild><a href={brand.link} target="_blank" rel="noreferrer"><Download/>{t("download")}</a></Button>:<p>{t("noLink")}</p>}</Panel>
+ <Panel title="step3"><div className="actions"><Badge label={state}/><Button onClick={()=>go(a?"devices":"shop")}>{t(a?"devices":"shop")}</Button><Button variant="outline" onClick={()=>go('supportPage')}>{t('supportPage')}</Button></div></Panel></>
+ case "notice":return <Panel title="notice">{note&&<p>{note}</p>}{s.events!.map(v=><div className="line" key={v.id}><span>{t(v.kind)} · {v.message}</span><small>{date(v.created)}</small></div>)}</Panel>
+ case "rewards":return <><Stats items={[["invite",me.id],["invited",s.invites]]}/><Panel title="rewards"><p>{t("rewardHint")}</p><Button onClick={()=>navigator.clipboard.writeText(location.origin+"/?ref="+me.id)}>{t("copy")}</Button></Panel><Ledger s={{...s,ledger:s.ledger!.filter(x=>["reward","revoke"].includes(x.kind))}}/></>
+ case "supportPage":return <><Panel title="help"><p>{guide||t("noLink")}</p><small>{t("contact")} · {brand.contact}</small></Panel><Tickets {...props}/></>
+ default:return <>
+ {note&&<div className="bulletin"><Bell/>{note}</div>}
+ <section className="hero"><Globe/><small>{brand.name}</small><h2>{a?bilingual(a.name,a.en):t("welcome")}</h2>
+ {a?<><p>{t(state)} · {t("expires")} {date(a.paid_until)}</p><h3>{dataSize(Math.max(0,a.quota-a.used))} <small>/ {dataSize(a.quota)} · {t("remaining")}</small></h3><progress max={a.quota} value={Math.max(0,a.quota-a.used)}/></>:<p>{t("newService")}</p>}
+ <div className="actions"><Button onClick={()=>go(a?"guide":"shop")}>{t(a?"start":"shop")}<ArrowRight/></Button>{plan&&<Button variant="ghost" onClick={()=>go("shop")}>{t("renew")}</Button>}</div></section>
+ {a&&<Stats items={[["used",dataSize(a.used)],["devices",s.devices!.length+" / "+a.devices],["next",date(resetDate(a))]]}/>}
+ {s.orders?.some(o=>o.status==="pending"||o.status==="processing")&&<Button variant="outline" onClick={()=>go("orders")}>{t("orders")} · {t(s.orders.find(o=>o.status==="processing")?"processing":"pending")}<ArrowRight/></Button>}
+ <div className="cols"><Panel title="history"><Table heads={["time","used"]} rows={s.history!.map(x=>[x.day,dataSize(x.mib)])}/></Panel>
+ <Panel title="periods"><Table heads={["order","expires","status"]} rows={s.periods!.map(x=>[fmtID(x.oid),date(x.ends),t(x.revoked?"revoked":x.oid===s.services?.[0]?.oid?"active":new Date(x.ends)<new Date()?"expired":"wait")])}/></Panel></div>
+ <Orders {...props} brief/></>
+ }
+}
+mount(Portal,()=>[["portal",House],["shop",Store],["orders",ReceiptText],["guide",BookOpen],["devices",MonitorSmartphone],["notice",Bell],["rewards",Gift],["supportPage",LifeBuoy],["account",Shield]])

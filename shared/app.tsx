@@ -1,0 +1,105 @@
+import {useEffect,useState,type FormEvent,type ComponentType} from 'react'
+import {createRoot} from 'react-dom/client'
+import {QueryClient,QueryClientProvider,useQuery} from '@tanstack/react-query'
+import {useTranslation} from 'react-i18next'
+import i18n from 'i18next'
+import {Menu, X,Sun,Moon,LogOut,ChevronRight,Globe2,ShieldCheck,UserRound,ArrowRight,type LucideIcon} from 'lucide-react'
+import type {Command,Field,PageProps,State} from './model'
+import {area,Button,Fields,Secret,Modal,call,lang,setLang,t,values,zone} from './ui'
+import './style.css'
+
+const client=new QueryClient({defaultOptions:{queries:{retry:false,refetchInterval:8000}}})
+const isAdmin=area==="admin"
+export type NavItem=[string,LucideIcon]
+function Brand({name}:{name:string}){return <div className="brand"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden><path fill="currentColor" d="M2 4h11l9 12-6 8zM18 26l6-8 14 18H27zM2 36l10-13 5 7-4 6zM23 10l5-6h10L28 17z"/></svg><b>{name}</b></div>}
+
+function Globe(){
+ const points=[]
+ for(let i=0;i<1300;i++){
+ const h=i/650-1,a=i*2.39996,r=Math.sqrt(1-h*h),x=r*Math.cos(a),z=r*Math.sin(a)
+ if(z<0)continue
+ const n=Math.cos(7*x-3*h)+Math.sin(9*h+x)+Math.sin(12*x+8*h)
+ points.push(<circle key={i} cx={230+170*x} cy={204+170*h} r={n>0?2.65:1.05} fill="currentColor" opacity={(n>0?.95:.42)*(.35+.65*z)}/>)
+ }
+ return <svg className="globe" aria-hidden viewBox="0 0 460 410"><g transform="rotate(-24 230 204)" fill="none" stroke="currentColor" strokeWidth=".75" opacity=".48">
+ {[170,137,80,32].map(x=><ellipse key={x} cx="230" cy="204" rx={x} ry="170"/>)}
+ {[-115,-62,0,62,115].map(y=><ellipse key={y} cx="230" cy={204+y} rx={Math.sqrt(170**2-y**2)} ry={18}/>)}
+ <ellipse cx="230" cy="204" rx="224" ry="72" strokeWidth="1.8"/></g>{points}<circle cx="83" cy="312" r="7" fill="#67f4ce"/><circle cx="397" cy="95" r="4" fill="white"/></svg>
+}
+
+function Welcome({s,reload}:{s:State;reload:()=>void}){
+ const [mode,change]=useState(s.setup&&isAdmin?'prepare':'login'),[secret,setSecret]=useState(''),[error,setError]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false)
+ const setup=mode==="prepare"||mode==="setup",signup=mode==="register",verify=signup||mode==="reset"
+ const fields:Field[]=[["email","email","","email"]]
+ if(setup)fields.push(["key","key","","password"])
+ if(mode!=="prepare")fields.push(["password",mode==="login"?"password":"newPass","","password"])
+ if(mode==="setup"||isAdmin&&mode==="login")fields.push(["code","factor"])
+ else if(verify)fields.push(["code","code"])
+ else if(!isAdmin)fields.push(["codeOpt","factor"])
+ if(signup)fields.push(["uidOpt","inviteOpt",new URLSearchParams(location.search).get("ref")??"","number"])
+ function switchTo(m:string){change(m);setError("");setMsg("")}
+ async function submit(e:FormEvent<HTMLFormElement>){
+ e.preventDefault()
+ const sending=(e.nativeEvent as SubmitEvent).submitter?.id==="send"
+ const data=values(e.currentTarget,fields)
+ setBusy(true);setError("");setMsg("")
+ try{
+ if(sending){await call("code",{email:data.email,purpose:mode});setMsg(t("inboxHint"));return}
+ const result=await call(mode,{...data,code:data.code??data.codeOpt??"",uid:Number(data.uidOpt||0),lang:lang()})
+ if(mode==="prepare"){setSecret(result.secret!);change("setup")}
+ else if(mode==="setup"){setSecret(result.secret!);change("backup")}
+ else if(mode==="reset"){switchTo("login");setMsg(t("done"))}
+ else reload()
+ }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return <main className="welcome"><section className="poster"><Brand name={s.settings[0].name}/><div><h1>{t(isAdmin?"admin":"portalEntry")}</h1><p>{t(isAdmin?'adminIntro':'intro')}</p></div><Globe/><small>{t("local")} · 0.1</small></section>
+ <section className="signin"><div className="loginbox">
+ <div className="mark">{isAdmin?<ShieldCheck/>:<UserRound/>}</div>
+ <h2>{t(mode)}</h2>
+ {s.setup&&!isAdmin?<p>{t("first")}</p>:mode==="backup"?<><p>{t("copySecret")}</p><Secret value={secret}/><Button onClick={reload}>{t("yes")}</Button></>:<>
+ {setup&&<p>{t(mode==="prepare"?"setupHint":"verification")}</p>}
+ {secret&&<Secret value={secret}/>}
+ <form onSubmit={submit}><Fields fields={fields}/>
+ {msg&&<p role="status">{msg}</p>}{error&&<p role="alert">{error}</p>}
+ {verify&&<Button id="send" variant="outline" formNoValidate disabled={busy}>{t("send")}</Button>}
+ <Button disabled={busy}>{t(busy?'loading':mode)}<ArrowRight/></Button></form>
+ {!isAdmin&&<div className="between">{mode!=="login"?<Button variant="ghost" onClick={()=>switchTo("login")}>{t("login")}</Button>:<>
+ {s.settings[0].registration&&<Button variant="ghost" onClick={()=>switchTo("register")}>{t("register")}</Button>}<Button variant="ghost" onClick={()=>switchTo("reset")}>{t("reset")}</Button></>}</div>}</>}
+ <a className="other" href={isAdmin?"/":"/admin"}>{t(isAdmin?"portalEntry":"admin")} <ChevronRight/></a></div></section></main>
+}
+export function mount(Content:ComponentType<PageProps>,nav:(s:State)=>NavItem[]){
+ function App(){
+ useTranslation(undefined,{i18n})
+ const [dark,setDark]=useState(localStorage.getItem("xp-dark")==="1"),[open,setOpen]=useState(false),[cmd,ask]=useState<Command>(),[page,setPage]=useState(location.hash.slice(1)),[toast,notify]=useState("")
+ const q=useQuery({queryKey:[area],queryFn:()=>call("")})
+ const s=q.data,me=s?.me?.[0],brand=s?.settings[0]
+ const entries=s&&me?nav(s):[],selected=entries.find(([k])=>k===page)?.[0]??entries[0]?.[0]
+ const go=(v:string)=>{location.hash=v;setPage(v);setOpen(false);window.scrollTo(0,0)}
+ useEffect(()=>{const f=()=>setPage(location.hash.slice(1));window.addEventListener("hashchange",f);return()=>window.removeEventListener("hashchange",f)},[])
+ useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem("xp-dark",dark?"1":"0")},[dark])
+ useEffect(()=>{if(me)void setLang(me.lang);ask(undefined)},[me?.id])
+ useEffect(()=>{if(!toast)return;const id=setTimeout(()=>notify(""),3000);return()=>clearTimeout(id)},[toast])
+ useEffect(()=>{if(brand){document.title=(selected?t(selected):t(isAdmin?"admin":"portalEntry"))+" · "+brand.name;document.documentElement.style.setProperty('--accent',brand.color)}},[brand,selected,lang()])
+ const reload=()=>{void q.refetch()}
+ if(!s)return <main className="center">{q.isError?<Button onClick={reload}>{t("retry")}</Button>:t("loading")}</main>
+ zone(me?.zone??s.settings[0].timezone)
+ const tools=<div className="tools">
+ <Button variant="ghost" aria-label={t("switch")} onClick={async()=>{const next=lang()==="zh-CN"?"en-US":"zh-CN"; await setLang(next);if(me)await call("preferences",{zone:me.zone,marketing:me.marketing,lang:next}).then(reload).catch(()=>notify(t("failed")))}}><Globe2/>{lang()==="zh-CN"?"EN":"中文"}</Button>
+ <Button variant="ghost" aria-label={t(dark?'light':'dark')} onClick={()=>setDark(!dark)}>{dark?<Sun/>:<Moon/>}</Button></div>
+ if(!me)return <><div className="topTools">{tools}</div><Welcome s={s} reload={reload}/></>
+ return <div className="shell">
+ {open&&<button className="scrim" aria-label={t("close")} onClick={()=>setOpen(false)}/>}
+ <aside className={open?'opened':''}><Brand name={brand!.name}/><small>{t(isAdmin?'admin':'portalEntry')}</small>
+ <nav>{entries.map(([k,Icon])=><button key={k} aria-current={selected===k?'page':undefined} onClick={()=>go(k)}><Icon/>{t(k)}</button>)}</nav>
+ <div className="profile"><div className="avatar">{me.email[0].toUpperCase()}</div><div><b>{me.email}</b><small>{t(me.role)}</small></div><Button aria-label={t("logout")} variant="ghost" onClick={async()=>{await call("logout");location.replace(location.pathname)}}><LogOut/></Button></div></aside>
+ <main className="content">
+ <div className="top"><Button className="toggle" variant="ghost" aria-label={t("menu")} onClick={()=>setOpen(!open)}>{open?<X/>:<Menu/>}</Button><h1>{t(selected)}</h1><div className="sandbox">{t("local")}</div>{tools}</div>
+ <div className="canvas">{q.isError&&<p role="alert">{t("failed")}</p>}<Content key={selected} s={s} page={selected} go={go} ask={ask}/></div>
+ </main>
+ {cmd&&<Modal key={cmd.action+cmd.title} cmd={cmd} finish={ok=>{ask(undefined);if(ok){reload();notify(t("done"))}}}/>}
+ {toast&&<div role="status" className="toast">{toast}</div>}
+ </div>
+ }
+ createRoot(document.getElementById("root")!).render(<QueryClientProvider client={client}><App/></QueryClientProvider>)
+}
+export {Globe}
