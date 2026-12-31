@@ -32,6 +32,8 @@ const tables = [
   "articles",
   "observations",
 ];
+const legacy=[...tables];
+tables.push("wallet_ops","gift_cards","refund_cases","receipts","transfers","accesses","incidents","tasks","outbox","assets");
 const validName = /^xp-[0-9]{13}\.xpb$/;
 const name = command === "save" ? "xp-" + Date.now() + ".xpb" : process.argv[3];
 if (
@@ -63,7 +65,7 @@ async function snapshot() {
   const c = await connect(options);
   try {
     await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const data = { version: 1, tables: {} };
+    const data = { version: 2, tables: {} };
     for (const n of tables) {
       const r = await c.query(
         "SELECT row_to_json(t)::text AS item FROM " + n + " t",
@@ -93,7 +95,8 @@ async function verify() {
   const data = JSON.parse(
     Buffer.concat([cipher.update(b.subarray(28)), cipher.final()]).toString(),
   );
-  if (data.version !== 1 || tables.some((n) => !Array.isArray(data.tables[n])))
+  const included=data.version===1?legacy:tables;
+  if (![1,2].includes(data.version) || included.some((n) => !Array.isArray(data.tables[n])))
     throw Error("Unsupported snapshot");
   if (command === "verify") {
     console.log("Verified / 校验通过", name);
@@ -109,15 +112,20 @@ async function verify() {
   const c = await connect({ ...options, database });
   try {
     await c.query("BEGIN");
-    for (const file of ["001_local", "002_usage", "003_operations"])
+    for (const file of ["001_local", "002_usage", "003_operations","004_local"])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
-    for (const n of tables) {
+    if(data.version===2)await c.query("DELETE FROM tasks");
+    for (const n of included) {
       const rows = data.tables[n];
+      const columns=rows.length?Object.keys(JSON.parse(rows[0])).map(k=>{
+        if(!/^[a-z_]+$/.test(k))throw Error("column");
+        return '"'+k+'"'
+      }).join(","):"";
       const result = await c.query(
         "INSERT INTO " +
           n +
-          " OVERRIDING SYSTEM VALUE SELECT * FROM json_populate_recordset(NULL::" +
+          (columns ? " ("+columns+")" : "") + " OVERRIDING SYSTEM VALUE SELECT "+(columns||"*")+" FROM json_populate_recordset(NULL::" +
           n +
           ", $1::json)",
         ["[" + rows.join(",") + "]"],
@@ -137,7 +145,7 @@ async function verify() {
     }
     for (const n of ["ledger", "orders", "periods", "usage_batches"]) {
       const result = await c.query(
-        "SELECT row_to_json(t)::text AS item FROM " + n + " t",
+        "SELECT row_to_json(t)::text AS item FROM (SELECT "+(data.version===1 && n==="usage_batches"?"node,batch,uid,mib,happened,created":"*")+" FROM "+n+") t",
       );
       if (
         JSON.stringify(result.rows.map((x) => x.item).sort()) !==

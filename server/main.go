@@ -33,6 +33,9 @@ var usageSchema string
 //go:embed migrations/003_operations.sql
 var operationsSchema string
 
+//go:embed migrations/004_local.sql
+var localSchema string
+
 type M = map[string]any
 type app struct {
 	db                          *sql.DB
@@ -50,7 +53,10 @@ type request struct {
 	session             string
 }
 type fields struct {
-	Days int
+	Days                                                                                                                                                     int
+	Rank, Stock, PerUser, Rate, Cost, Capacity, Threshold, Reward, Bonus, Device                                                                             int64
+	Segment, Category, CategoryEn, Region, Carrier, Platform, Version, Checksum, IDs, Icon, Headline, HeadlineEn, Channel, NewPassword, Reference, Signature string
+	Trial, InviteOnly                                                                                                                                        bool
 
 	Addon, Accepted                                                                                                                                                                                         bool
 	Policy, PolicyEn, Attachment                                                                                                                                                                            string
@@ -154,6 +160,12 @@ func (a *app) handle(c *gin.Context) {
 			default:
 				log.Printf("%s panic %T", r.trace, v)
 			}
+			if r.area != "" && c.Request.Method == "POST" && r.me.ID != 0 {
+				_, err := a.db.ExecContext(ctx, "insert into audit(actor,action,target,trace,result) values($1,$2,$3,$4,$5)", r.me.ID, r.action, fmt.Sprint(r.in.ID), r.trace, msg)
+				if err != nil {
+					log.Printf("audit %T", err)
+				}
+			}
 			c.JSON(status, M{"error": msg, "trace": r.trace})
 		}
 	}()
@@ -235,7 +247,7 @@ func (a *app) router() http.Handler {
 			c.Status(503)
 			return
 		}
-		c.JSON(200, M{"version": "local-0.1", "database": "ok"})
+		c.JSON(200, M{"version": "local-0.2", "database": "ok"})
 	})
 	g.GET("/api/:area/state", a.handle)
 	g.POST("/api/:area/action/:action", a.handle)
@@ -288,7 +300,7 @@ func main() {
 	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
 		log.Fatal("invalid local configuration")
 	}
-	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema); err != nil {
+	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema); err != nil {
 		log.Fatal("migration failed ", err)
 	}
 	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))

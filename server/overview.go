@@ -1,0 +1,41 @@
+package main
+
+func (r *request) extendedState(d M, admin bool) {
+	uid := r.me.ID
+	if !admin || r.can("finance audit") {
+		d["refunds"] = r.list("select * from refund_cases where $1 or uid=$2 order by created desc limit 200", admin, uid)
+	}
+	if !admin || r.can("ops audit") {
+		d["incidents"] = r.list("select * from incidents where $1 or uid=$2 order by updated desc limit 200", admin, uid)
+	}
+	if !admin || r.can("tech audit") {
+		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
+		d["usage"] = r.list("select node,uid,source,coalesce(raw_mib,mib) raw_mib,mib,rate,happened,created from usage_batches where $1 or uid=$2 order by created desc limit 100", admin, uid)
+	}
+	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
+	if !admin {
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.maintenance,n.reachable and n.checked>now()-interval '45 seconds' as reachable,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join active_service s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		return
+	}
+	if r.can("finance audit") {
+		d["cards"] = r.list("select id,amount,currency,expires,disabled,uid,redeemed,created from gift_cards order by id desc limit 200")
+		d["receipts"] = r.list("select * from receipts order by created desc limit 200")
+		d["sales"] = r.list("select plan,currency,count(*) as sold,sum(amount) as total,count(distinct uid) as buyers from orders where status='paid' group by plan,currency order by total desc limit 200")
+	}
+	if r.can("ops audit") {
+		d["growth"] = r.list("select date(created at time zone (select timezone from settings)) as day,count(*) as joined,count(*) filter(where suspended) as paused from accounts where role='user' group by 1 order by 1 desc limit 31")
+		d["logins"] = r.list("select uid,created from events where kind='login' order by id desc limit 100")
+	}
+	if r.can("tech audit") {
+		d["online"] = r.list("select node,uid,device,max(completed) as seen from transfers where completed>now()-interval '5 minutes' group by node,uid,device order by seen desc limit 200")
+	}
+	if r.can("support") {
+		d["agents"] = r.list("select id,email from accounts where role in ('owner','support') and not suspended order by id")
+	}
+	if r.can("") {
+		d["policySettings"] = r.list("select reward,bonus,threshold,signup_group,signup_invite,channels,previous_brand is not null as rollback from settings")
+		d["tasks"] = r.list("select * from tasks order by name")
+		d["outbox"] = r.list("select * from outbox order by id desc limit 150")
+		d["cleanupCount"] = r.count("select count(*) from outbox where sent<now()-interval '30 days'")
+	}
+}
