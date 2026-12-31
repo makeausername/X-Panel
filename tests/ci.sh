@@ -7,6 +7,7 @@ mkdir -p .local
 export XP_FRESH_LABEL=ci
 start() {
   mode=$1
+  instance=$2
   node deploy/preflight.mjs "$mode"
   node deploy/local.mjs "$mode" >.local/launcher.log 2>&1 &
   launcher=$!
@@ -24,14 +25,26 @@ start() {
 }
 stop() {
   if [[ -n "${launcher:-}" ]]; then
-    kill -TERM "$launcher" 2>/dev/null || true
-    wait "$launcher"
+    local pid=$launcher
     launcher=
+    if [[ -s .local/$instance/runner ]] && kill -0 "$pid" 2>/dev/null; then
+      node deploy/stop.mjs "$mode"
+      wait "$pid"
+    else
+      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" || true
+    fi
   fi
 }
 trap stop EXIT
 start --test verify
-npm run test:api
+node tests/scenario.mjs
+# Preserve the database across processes. Each suite gets its own API rate window.
+stop
+start --test verify
+node tests/operations.mjs
+stop
+start --test verify
 npm test
 node tests/store.mjs
 node tests/recovery.mjs
