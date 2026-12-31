@@ -1,6 +1,12 @@
 openapi: 3.0.3
 info:
-  title: X-Panel sandbox and HTTPS rehearsal API
+  title: X-Panel sandbox, HTTPS rehearsal and staging API
+  description: |
+    In staging the gateway routes HTTPS to a private Unix socket. Unknown authority or
+    mismatched API area returns 403. Only the configured host handles its own session.
+    Writes require the matching HTTPS Origin and X-Panel header. A separate public API
+    host, when set, only serves GET /api/public/site and /health. Redirects are for pages only.
+    The restricted rehearsal action list applies. Node sync stays disabled.
   version: 0.3.0
 paths:
   /health:
