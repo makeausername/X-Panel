@@ -1,3 +1,25 @@
+import {
+  Cards,
+  Catalog,
+  Reports,
+  Network,
+  Directory,
+  Jobs,
+} from "./operations";
+import { Library, Branding } from "./brand";
+import { IdentityTools, Refunds, Incidents } from "../shared/operations";
+import {
+  ChartNoAxesCombined,
+  BookMarked,
+  ListChecks,
+  ListFilter,
+  Network as NetworkIcon,
+  ShieldAlert,
+  Tags,
+  TicketCheck,
+  SwatchBook,
+  CreditCard,
+} from "lucide-react";
 import { useState } from "react";
 import {
   LayoutDashboard,
@@ -59,6 +81,16 @@ function nav(s: State): NavItem[] {
   if (s.system) entries.push(["site", Palette], ["team", ContactRound]);
   if (s.audit) entries.push(["activity", History]);
   if (s.system) entries.push(["system", Settings]);
+  if (s.accounts) entries.push(["directory", ListFilter]);
+  if (s.coupons) entries.push(["catalog", Tags]);
+  if (s.cards) entries.push(["giftCards", CreditCard]);
+  if (s.refunds) entries.push(["refundQueue", TicketCheck]);
+  if (s.growth || s.sales) entries.push(["reports", ChartNoAxesCombined]);
+  if (s.nodes) entries.push(["fleet", NetworkIcon]);
+  if (s.incidents) entries.push(["reviews", ShieldAlert]);
+  if (s.agents || s.me?.[0].role === "ops")
+    entries.push(["library", BookMarked]);
+  if (s.system) entries.push(["branding", SwatchBook], ["tasks", ListChecks]);
   return [...entries, ["account", ShieldCheck]];
 }
 const currencies: Field = ["currency", "currency", "CNY", ["CNY", "USD"]];
@@ -93,7 +125,32 @@ function Admin(props: PageProps) {
   ];
   switch (page) {
     case "account":
-      return <Account {...props} />;
+      return (
+        <>
+          <Account {...props} />
+          <IdentityTools {...props} />
+        </>
+      );
+    case "directory":
+      return <Directory {...props} />;
+    case "catalog":
+      return <Catalog {...props} />;
+    case "reports":
+      return <Reports {...props} />;
+    case "fleet":
+      return <Network {...props} />;
+    case "reviews":
+      return <Incidents {...props} />;
+    case "library":
+      return <Library {...props} />;
+    case "branding":
+      return <Branding {...props} />;
+    case "tasks":
+      return <Jobs {...props} />;
+    case "giftCards":
+      return <Cards {...props} />;
+    case "refundQueue":
+      return <Refunds {...props} />;
     case "people":
       return (
         <Panel
@@ -722,12 +779,13 @@ function Admin(props: PageProps) {
       return (
         <Panel title="activity">
           <Table
-            heads={["time", "actor", "action", "target", "trace"]}
+            heads={["time", "actor", "action", "target", "result", "trace"]}
             rows={s.audit!.map((v) => [
               date(v.created),
               v.actor,
               t(v.action),
               v.target,
+              v.result === "ok" ? t("done") : t(v.result),
               v.trace,
             ])}
           />
@@ -761,6 +819,8 @@ function Admin(props: PageProps) {
               </Button>
             }
           >
+            <h3>X-Panel 0.2.0</h3>
+            <p>{t("localSupport")}</p>
             <Badge
               label={
                 sys!.license === "invalid"
@@ -842,7 +902,14 @@ function Admin(props: PageProps) {
               onClick={() =>
                 download("diagnostics", {
                   time: s.time,
+                  version: "0.2.0",
                   system: s.system,
+                  tasks: s.tasks?.map(({ name, status, runs, failures }) => ({
+                    name,
+                    status,
+                    runs,
+                    failures,
+                  })),
                   nodes: s.nodes!.map((n) => ({
                     fresh: n.fresh,
                     applied: n.applied,
@@ -860,8 +927,12 @@ function Admin(props: PageProps) {
     default: {
       const pending =
         s.orders?.filter((o) => o.status === "processing").length ?? 0;
+      const monitored =
+        s.nodes?.filter((n) => n.enrolled && !n.revoked && !n.maintenance) ??
+        [];
+      const healthy = monitored.filter((n) => health(n) === "normal").length;
       const items: [string, number][] = [
-        ["nodes", s.nodes?.filter((n) => health(n) !== "normal").length ?? 0],
+        ["nodes", monitored.length - healthy],
         ["orders", pending],
         [
           "financePage",
@@ -876,43 +947,69 @@ function Admin(props: PageProps) {
           "total",
           s.revenue.map((v) => money(v.total, v.currency)).join(" / ") || "—",
         ]);
-      if (s.nodes)
-        stats.push([
-          "health",
-          s.nodes.filter((n) => health(n) === "normal").length +
-            " / " +
-            s.nodes.length,
-        ]);
+      if (s.nodes) stats.push(["health", healthy + " / " + monitored.length]);
       if (s.tickets) stats.push(["tickets", s.tickets.length]);
       const checks: [string, boolean][] = [
         ["account", s.me![0].mfa],
         ["site", brand.payments],
-        ["nodes", !!s.nodes?.some((n) => health(n) === "normal")],
+        ["branding", !!brand.branding.icon],
+        ["tasks", !!s.outbox?.some((x) => x.status === "deliveredLocal")],
+        ["nodes", healthy > 0],
         ["plans", s.plans.some((p) => p.active)],
         ["orders", !!s.orders?.some((o) => o.status === "paid")],
         ["system", s.backup?.state === "done"],
       ];
       return (
         <>
+          {sys && (
+            <section className="launch">
+              <div>
+                <small>{t("checklist")}</small>
+                <h2>{brand.name}</h2>
+                <p>{t("launchHint")}</p>
+              </div>
+              <div className="completion">
+                <strong>
+                  {checks.filter((c) => c[1]).length} / {checks.length}
+                </strong>
+                <progress
+                  value={checks.filter((c) => c[1]).length}
+                  max={checks.length}
+                />
+              </div>
+            </section>
+          )}
           <Stats items={stats} />
           <div className="cols">
-            <Panel title="todo">
-              {items
-                .filter(([, n]) => n > 0)
-                .map(([k, n]) => (
-                  <button className="line" key={k} onClick={() => go(k)}>
-                    {t(k)}
-                    <b>{n}</b>
-                    <ArrowRight />
-                  </button>
-                ))}
-              {items.every(([, n]) => !n) && (
-                <p className="calm">
-                  <Check />
-                  {t("normal")}
-                </p>
+            <div>
+              <Panel title="todo">
+                {items
+                  .filter(([, n]) => n > 0)
+                  .map(([k, n]) => (
+                    <button className="line" key={k} onClick={() => go(k)}>
+                      {t(k)}
+                      <b>{n}</b>
+                      <ArrowRight />
+                    </button>
+                  ))}
+                {items.every(([, n]) => !n) && (
+                  <p className="calm">
+                    <Check />
+                    {t("normal")}
+                  </p>
+                )}
+              </Panel>
+              {s.daily && (
+                <Panel title="dailyReport">
+                  <Table
+                    heads={["time", "amount"]}
+                    rows={s.daily
+                      .slice(0, 5)
+                      .map((x) => [x.day, money(x.total, x.currency)])}
+                  />
+                </Panel>
               )}
-            </Panel>
+            </div>
             {sys && (
               <Panel title="checklist">
                 {checks.map(([k, v]) => (

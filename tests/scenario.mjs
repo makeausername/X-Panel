@@ -115,6 +115,7 @@ assert.equal(s.periods[0].starts, s.periods[1].ends);
 console.log(
   "PASS setup, MFA, user isolation, quote, duplicate payment, delayed fulfillment, renewal",
 );
+await admin("metadata", { id: 1, rate: 100, password: owner.password });
 await admin("sample", { id: 1, uid, amount: 256 });
 for (let i = 0; i < 12; i++) {
   s = await user();

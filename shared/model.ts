@@ -1,4 +1,7 @@
 export interface Account {
+  segment: string;
+  read_until: number;
+  notice_read: number;
   closure_requested: boolean;
   id: number;
   email: string;
@@ -12,6 +15,13 @@ export interface Account {
   created: string;
 }
 export interface Plan {
+  category: string;
+  category_en: string;
+  segment: string;
+  stock: number;
+  per_user: number;
+  rank: number;
+  trial: boolean;
   addon: boolean;
   id: number;
   name: string;
@@ -56,6 +66,23 @@ export interface Service {
   group_name: string;
 }
 export interface NodeInfo {
+  region: string;
+  carrier: string;
+  rate: number;
+  capacity: number;
+  priority: number;
+  cost: number;
+  raw_mib: number;
+  build: string;
+  port: number;
+  retired_at: string | null;
+  memory: number;
+  disk_free: number;
+  cpu_ms: number;
+  backlog: number;
+  latency: number | null;
+  recent: number;
+  probe_source: string;
   id: number;
   name: string;
   group_name: string;
@@ -74,6 +101,7 @@ export interface NodeInfo {
   enrolled: boolean;
 }
 export interface Ticket {
+  assignee: number | null;
   id: number;
   uid: number;
   subject: string;
@@ -88,13 +116,144 @@ export interface Ticket {
     created: string;
   }[];
 }
+export interface Asset {
+  id: number;
+  kind: string;
+  platform: string;
+  name: string;
+  en: string;
+  link: string;
+  checksum: string;
+  version: string;
+  body: string;
+  body_en: string;
+  active: boolean;
+}
 export interface State {
+  page?: number;
+  cleanupCount?: number;
+  refunds?: {
+    oid: number;
+    uid: number;
+    reason: string;
+    status: string;
+    decision: string;
+    created: string;
+  }[];
+  cards?: {
+    id: number;
+    uid: number | null;
+    disabled: boolean;
+    amount: number;
+    currency: string;
+    expires: string;
+  }[];
+  receipts?: {
+    oid: number;
+    amount: number;
+    currency: string;
+    reference: string;
+    status: string;
+    created: string;
+  }[];
+  sales?: {
+    plan: number;
+    currency: string;
+    sold: number;
+    total: number;
+    buyers: number;
+  }[];
+  growth?: { day: string; joined: number; paused: number }[];
+  incidents?: {
+    id: number;
+    uid: number;
+    rule: string;
+    reason: string;
+    status: string;
+    appeal: string;
+    decision: string;
+    updated: string;
+  }[];
+  usage?: {
+    node: number;
+    uid: number;
+    source: string;
+    raw_mib: number;
+    mib: number;
+    rate: number;
+    happened: string;
+    created: string;
+  }[];
+  logins?: { uid: number; created: string }[];
+  accesses?: {
+    id: number;
+    uid: number;
+    node: number;
+    kind: string;
+    created: string;
+  }[];
+  online?: { node: number; uid: number; device: number; seen: string }[];
+  locations?: {
+    id: number;
+    name: string;
+    region: string;
+    carrier: string;
+    rate: number;
+    maintenance: boolean;
+    fresh: boolean;
+    checked: string | null;
+    reachable: boolean | null;
+  }[];
+  assets: Asset[];
+  agents?: { id: number; email: string }[];
+  policySettings?: {
+    threshold: number;
+    bonus: number;
+    reward: number;
+    signup_group: string;
+    signup_invite: boolean;
+    channels: string;
+    rollback: boolean;
+  }[];
+  tasks?: {
+    name: string;
+    minutes: number;
+    last_run: string | null;
+    due: string;
+    status: string;
+    runs: number;
+    failures: number;
+    affected: number;
+    enabled: boolean;
+  }[];
+  outbox?: {
+    id: number;
+    uid: number;
+    kind: string;
+    channel: string;
+    lang: string;
+    message: string;
+    attempts: number;
+    status: string;
+    created: string;
+  }[];
+
   grant?: { instance: string; status: string; expires: number };
   backup?: { state: string; at: string };
   setup: boolean;
   time: string;
   me?: Account[];
   settings: {
+    notice_version: number;
+    branding: {
+      headline?: string;
+      headline_en?: string;
+      icon?: string;
+      compact?: boolean;
+    };
+    bonus: number;
+    reward: number;
+    signup_invite: boolean;
     policy: string;
     policy_en: string;
     name: string;
@@ -176,6 +335,7 @@ export interface State {
   audit?: {
     id: number;
     actor: number;
+    result: string;
     action: string;
     target: string;
     trace: string;
@@ -185,6 +345,9 @@ export interface State {
 }
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
+  endpoint?: string;
+  token?: string;
+  device?: number;
   secret?: string;
   count?: number;
   id?: number;

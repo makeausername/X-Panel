@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { freshName } from "./instance.mjs";
 import { resolve } from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -9,7 +10,7 @@ import EmbeddedPostgres from "embedded-postgres";
 const test = process.argv.includes("--test"),
   fresh = process.argv.includes("--fresh");
 const dir = resolve(
-  fresh ? ".local/first-run" : test ? ".local/verify" : ".local/work",
+  fresh ? ".local/" + freshName() : test ? ".local/verify" : ".local/work",
 );
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 function key(name) {

@@ -17,6 +17,8 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
+	Known                                  map[int64]string
+	CpuMs, DiskFree                        int64
 	Port, Latency, Memory, Backlog, Device int64
 	Build, Token                           string
 	Sample
@@ -29,6 +31,8 @@ type User struct {
 	Credential                     *string
 }
 type Config struct {
+	Delta       bool
+	Removed     []int64
 	Batch       string
 	Speed       int64
 	Revision    int64

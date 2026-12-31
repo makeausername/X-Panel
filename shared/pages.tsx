@@ -95,6 +95,24 @@ export function Orders({
             {t("extra")}
           </Button>
         )}
+        {!admin &&
+          ["paid", "processing"].includes(o.status) &&
+          !s.refunds?.some((x) => x.oid === o.id) && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  title: "requestRefund",
+                  action: "requestRefund",
+                  data,
+                  fields: [reason],
+                  hint,
+                })
+              }
+            >
+              {t("requestRefund")}
+            </Button>
+          )}
         {o.paid_at && (
           <Button variant="outline" onClick={() => view(o)}>
             {t("receipt")}
@@ -107,6 +125,21 @@ export function Orders({
     <>
       {receipt && (
         <article className="receipt">
+          <Button
+            variant="outline"
+            onClick={() =>
+              download("receipt-" + receipt.id, {
+                ...receipt,
+                label: t("receipt"),
+                plan: bilingual(receipt.snapshot.name, receipt.snapshot.en),
+                formatted: money(receipt.amount, receipt.currency),
+                date: date(receipt.paid_at),
+                refund: s.refunds?.find((x) => x.oid === receipt.id),
+              })
+            }
+          >
+            {t("downloadData")}
+          </Button>
           <Panel
             title="receipt"
             tools={
@@ -171,8 +204,15 @@ export function Orders({
   );
 }
 export function Tickets({ s, ask }: PageProps) {
+  const [filter, filterBy] = useState("allCases");
+  const tickets = s.tickets?.filter(
+    (x) =>
+      filter === "allCases" ||
+      (filter === "mine" ? x.assignee === s.me![0].id : x.status === filter),
+  );
+
   const [id, choose] = useState(0),
-    selected = s.tickets?.find((v) => v.id === id) ?? s.tickets?.[0];
+    selected = tickets?.find((v) => v.id === id) ?? tickets?.[0];
   return (
     <div className="cols">
       <Panel
@@ -198,16 +238,35 @@ export function Tickets({ s, ask }: PageProps) {
           )
         }
       >
-        {s.tickets?.map((x) => (
+        {admin && (
+          <select
+            aria-label={t("status")}
+            value={filter}
+            onChange={(e) => filterBy(e.target.value)}
+          >
+            {["allCases", "mine", "open", "answered", "closed"].map((x) => (
+              <option key={x} value={x}>
+                {t(x)}
+              </option>
+            ))}
+          </select>
+        )}
+        {tickets?.map((x) => (
           <button key={x.id} className="line" onClick={() => choose(x.id)}>
             <span>
               <b>{x.subject}</b>
-              <small>{date(x.updated)}</small>
+              <small>
+                {date(x.updated)}{" "}
+                {admin &&
+                  " · " +
+                    (s.agents?.find((a) => a.id === x.assignee)?.email ||
+                      t("unassigned"))}
+              </small>
             </span>
             <Badge label={x.status} />
           </button>
         ))}
-        {!s.tickets?.length && <p className="empty">{t("empty")}</p>}
+        {!tickets?.length && <p className="empty">{t("empty")}</p>}
       </Panel>
       {selected && (
         <Panel
@@ -230,6 +289,51 @@ export function Tickets({ s, ask }: PageProps) {
           }
         >
           <h3>{selected.subject}</h3>
+          {admin && (
+            <div className="actions">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask({
+                    action: "assign",
+                    title: "assign",
+                    data: { id: selected.id },
+                    fields: [["uid", "staff", s.me![0].id, "number"]],
+                    hint: s.agents
+                      ?.map((a) => a.id + " · " + a.email)
+                      .join(" / "),
+                  })
+                }
+              >
+                {t("assign")}
+              </Button>
+              {s.assets
+                .filter((x) => x.kind === "snippet" && x.active)
+                .map((x) => (
+                  <Button
+                    key={x.id}
+                    variant="outline"
+                    onClick={() =>
+                      ask({
+                        action: "reply",
+                        title: "reply",
+                        data: { id: selected.id },
+                        fields: [
+                          [
+                            "text",
+                            "body",
+                            bilingual(x.body, x.body_en),
+                            "textarea",
+                          ],
+                        ],
+                      })
+                    }
+                  >
+                    {bilingual(x.name, x.en)}
+                  </Button>
+                ))}
+            </div>
+          )}
           {selected.replies.map((x) => (
             <div className="comment" key={x.id}>
               <small>

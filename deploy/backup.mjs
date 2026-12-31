@@ -1,12 +1,13 @@
 // This tool is limited to the loopback-only PostgreSQL used by local.mjs.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { freshName } from "./instance.mjs";
 import { resolve } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Client } from "pg";
 const test = process.argv.includes("--test"),
   fresh = process.argv.includes("--fresh"),
   dir = resolve(
-    fresh ? ".local/first-run" : test ? ".local/verify" : ".local/work",
+    fresh ? ".local/" + freshName() : test ? ".local/verify" : ".local/work",
   );
 const command = process.argv[2];
 const tables = [
@@ -32,8 +33,19 @@ const tables = [
   "articles",
   "observations",
 ];
-const legacy=[...tables];
-tables.push("wallet_ops","gift_cards","refund_cases","receipts","transfers","accesses","incidents","tasks","outbox","assets");
+const legacy = [...tables];
+tables.push(
+  "wallet_ops",
+  "gift_cards",
+  "refund_cases",
+  "receipts",
+  "transfers",
+  "accesses",
+  "incidents",
+  "tasks",
+  "outbox",
+  "assets",
+);
 const validName = /^xp-[0-9]{13}\.xpb$/;
 const name = command === "save" ? "xp-" + Date.now() + ".xpb" : process.argv[3];
 if (
@@ -65,8 +77,11 @@ async function snapshot() {
   const c = await connect(options);
   try {
     await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const data = { version: 2, tables: {} };
-    for (const n of tables) {
+    const modern = (
+      await c.query("select to_regclass('public.tasks') is not null as ready")
+    ).rows[0].ready;
+    const data = { version: modern ? 2 : 1, tables: {} };
+    for (const n of modern ? tables : legacy) {
       const r = await c.query(
         "SELECT row_to_json(t)::text AS item FROM " + n + " t",
       );
@@ -95,8 +110,11 @@ async function verify() {
   const data = JSON.parse(
     Buffer.concat([cipher.update(b.subarray(28)), cipher.final()]).toString(),
   );
-  const included=data.version===1?legacy:tables;
-  if (![1,2].includes(data.version) || included.some((n) => !Array.isArray(data.tables[n])))
+  const included = data.version === 1 ? legacy : tables;
+  if (
+    ![1, 2].includes(data.version) ||
+    included.some((n) => !Array.isArray(data.tables[n]))
+  )
     throw Error("Unsupported snapshot");
   if (command === "verify") {
     console.log("Verified / 校验通过", name);
@@ -112,20 +130,33 @@ async function verify() {
   const c = await connect({ ...options, database });
   try {
     await c.query("BEGIN");
-    for (const file of ["001_local", "002_usage", "003_operations","004_local"])
+    for (const file of [
+      "001_local",
+      "002_usage",
+      "003_operations",
+      "004_local",
+      "005_metering",
+    ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
-    if(data.version===2)await c.query("DELETE FROM tasks");
+    if (data.version === 2) await c.query("DELETE FROM tasks");
     for (const n of included) {
       const rows = data.tables[n];
-      const columns=rows.length?Object.keys(JSON.parse(rows[0])).map(k=>{
-        if(!/^[a-z_]+$/.test(k))throw Error("column");
-        return '"'+k+'"'
-      }).join(","):"";
+      const columns = rows.length
+        ? Object.keys(JSON.parse(rows[0]))
+            .map((k) => {
+              if (!/^[a-z_]+$/.test(k)) throw Error("column");
+              return '"' + k + '"';
+            })
+            .join(",")
+        : "";
       const result = await c.query(
         "INSERT INTO " +
           n +
-          (columns ? " ("+columns+")" : "") + " OVERRIDING SYSTEM VALUE SELECT "+(columns||"*")+" FROM json_populate_recordset(NULL::" +
+          (columns ? " (" + columns + ")" : "") +
+          " OVERRIDING SYSTEM VALUE SELECT " +
+          (columns || "*") +
+          " FROM json_populate_recordset(NULL::" +
           n +
           ", $1::json)",
         ["[" + rows.join(",") + "]"],
@@ -145,7 +176,13 @@ async function verify() {
     }
     for (const n of ["ledger", "orders", "periods", "usage_batches"]) {
       const result = await c.query(
-        "SELECT row_to_json(t)::text AS item FROM (SELECT "+(data.version===1 && n==="usage_batches"?"node,batch,uid,mib,happened,created":"*")+" FROM "+n+") t",
+        "SELECT row_to_json(t)::text AS item FROM (SELECT " +
+          (data.version === 1 && n === "usage_batches"
+            ? "node,batch,uid,mib,happened,created"
+            : "*") +
+          " FROM " +
+          n +
+          ") t",
       );
       if (
         JSON.stringify(result.rows.map((x) => x.item).sort()) !==

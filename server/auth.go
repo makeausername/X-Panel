@@ -150,6 +150,8 @@ func (r *request) command() M {
 		r.exec("delete from sessions where uid=$1", uid)
 		r.event(uid, r.action, "")
 		r.login(uid)
+	case "readNotice":
+		r.exec("update accounts set notice_read=$1 where id=$2 and $1=(select notice_version from settings)", f.Revision, uid)
 	case "markRead":
 		r.exec("update accounts set read_until=coalesce((select max(id) from events where uid=$1),0) where id=$1", uid)
 	case "preferences":

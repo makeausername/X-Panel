@@ -1,0 +1,673 @@
+import { useState } from "react";
+import {
+  Button,
+  Badge,
+  Panel,
+  Table,
+  Stats,
+  pass,
+  amount,
+  t,
+  bilingual,
+  date,
+  money,
+  dataSize,
+  download,
+  call,
+} from "../shared/ui";
+import type { PageProps, Field, Account } from "../shared/model";
+import { Records } from "../shared/operations";
+const num = (key: string, label: string, v: number): Field => [
+  key,
+  label,
+  v,
+  "number",
+];
+const usd: Field = ["currency", "currency", "CNY", ["CNY", "USD"]];
+
+export function Directory({ s, ask }: PageProps) {
+  const [rows, set] = useState<Account[]>(s.accounts ?? []),
+    [query, search] = useState(""),
+    [page, move] = useState(1),
+    [ids, pick] = useState<number[]>([]),
+    [err, error] = useState("");
+  async function load(p: number) {
+    try {
+      const next = await call(
+        "",
+        undefined,
+        new URLSearchParams({ q: query, page: String(p) }),
+      );
+      set(next.accounts ?? []);
+      pick([]);
+      move(p);
+      error("");
+    } catch (e) {
+      error((e as Error).message);
+    }
+  }
+  const ops = ["ops", "owner"].includes(s.me![0].role);
+  return (
+    <Panel title="directory">
+      <form
+        className="actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load(1);
+        }}
+      >
+        <input
+          aria-label={t("search")}
+          placeholder={t("search")}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <Button>{t("lookup")}</Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={page <= 1}
+          onClick={() => load(page - 1)}
+        >
+          {t("previous")}
+        </Button>
+        <span>{page}</span>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={rows.length < 200}
+          onClick={() => load(page + 1)}
+        >
+          {t("nextPage")}
+        </Button>
+      </form>
+      {err && <p role="alert">{err}</p>}
+      {ops && (
+        <div className="actions">
+          <Button
+            variant="outline"
+            onClick={() => pick(ids.length ? [] : rows.map((r) => r.id))}
+          >
+            {t(ids.length ? "clearPick" : "selectPage")}
+          </Button>
+          <Button
+            disabled={!ids.length}
+            onClick={() =>
+              ask({
+                title: "batch",
+                action: "batch",
+                hint:
+                  t("batchHint") +
+                  " · " +
+                  ids.length +
+                  "\nUID " +
+                  ids.join(", "),
+                fields: [
+                  ["segment", "segment", "default"],
+                  ["note", "tag"],
+                  pass,
+                ],
+                data: { ids: ids.join(",") },
+                after: () => void load(page),
+              })
+            }
+          >
+            {t("batch")} · {ids.length}
+          </Button>
+        </div>
+      )}
+      <Table
+        heads={["UID", "email", "segment", "tag", "created", "status"]}
+        rows={rows.map((x) => [
+          <label>
+            {ops && (
+              <input
+                type="checkbox"
+                checked={ids.includes(x.id)}
+                onChange={(e) =>
+                  pick(
+                    e.target.checked
+                      ? [...ids, x.id]
+                      : ids.filter((i) => i !== x.id),
+                  )
+                }
+              />
+            )}{" "}
+            {x.id}
+          </label>,
+          x.email,
+          x.segment,
+          x.tag || "—",
+          date(x.created),
+          <Badge label={x.suspended ? "paused" : "normal"} />,
+        ])}
+      />
+    </Panel>
+  );
+}
+export function Catalog({ s, ask }: PageProps) {
+  return (
+    <Panel title="catalog">
+      <p>{t("catalogHint")}</p>
+      <Table
+        heads={[
+          "plan",
+          "category",
+          "segment",
+          "stock",
+          "perUser",
+          "rank",
+          "action",
+        ]}
+        rows={s.plans.map((x) => [
+          bilingual(x.name, x.en),
+          bilingual(x.category, x.category_en) || "—",
+          x.segment || "—",
+          x.stock || "∞",
+          x.per_user || "∞",
+          x.rank,
+          s.me![0].role !== "audit" && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  action: "catalog",
+                  title: "catalog",
+                  hint: bilingual(x.name, x.en) + " · " + t("catalogHint"),
+                  data: { id: x.id, revision: x.revision },
+                  fields: [
+                    ["category", "category", x.category],
+                    ["categoryEn", "categoryEn", x.category_en],
+                    ["segment", "segment", x.segment],
+                    num("rank", "rank", x.rank),
+                    num("stock", "stock", x.stock),
+                    num("perUser", "perUser", x.per_user),
+                    ["trial", "trial", x.trial, "checkbox"],
+                  ],
+                })
+              }
+            >
+              {t("edit")}
+            </Button>
+          ),
+        ])}
+      />
+    </Panel>
+  );
+}
+export function Cards({ s, ask }: PageProps) {
+  const can = s.me![0].role !== "audit";
+  return (
+    <Panel
+      title="giftCards"
+      tools={
+        can && (
+          <Button
+            onClick={() =>
+              ask({
+                title: "issue",
+                action: "issue",
+                hint: t("issueHint"),
+                fields: [
+                  amount,
+                  usd,
+                  num("remaining", "count", 1),
+                  num("days", "days", 30),
+                  pass,
+                ],
+              })
+            }
+          >
+            {t("issue")}
+          </Button>
+        )
+      }
+    >
+      <Table
+        heads={["ID", "amount", "expires", "UID", "status", "action"]}
+        rows={(s.cards ?? []).map((x) => [
+          x.id,
+          money(x.amount, x.currency),
+          date(x.expires),
+          x.uid ?? "—",
+          <Badge
+            label={
+              x.disabled
+                ? "voided"
+                : x.uid
+                  ? "redeemed"
+                  : new Date(x.expires) < new Date()
+                    ? "expired"
+                    : "available"
+            }
+          />,
+          can && !x.uid && !x.disabled && (
+            <Button
+              variant="danger"
+              onClick={() =>
+                ask({
+                  action: "voidCard",
+                  title: "voidCard",
+                  hint: "#" + x.id,
+                  data: { id: x.id },
+                  fields: [pass],
+                })
+              }
+            >
+              {t("voidCard")}
+            </Button>
+          ),
+        ])}
+      />
+    </Panel>
+  );
+}
+export function Reports({ s }: PageProps) {
+  const [currency, setCurrency] = useState("");
+  const [uid, search] = useState("");
+  const inCurrency = (x: { currency: string }) =>
+    !currency || currency === x.currency;
+  return (
+    <>
+      {s.sales && (
+        <Panel
+          title="productSales"
+          tools={
+            <div className="actions">
+              <select
+                aria-label={t("currency")}
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+              >
+                <option value="">{t("allCurrencies")}</option>
+                <option>CNY</option>
+                <option>USD</option>
+              </select>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  download("sales", {
+                    products: s.sales?.filter(inCurrency),
+                    daily: s.daily?.filter(inCurrency),
+                  })
+                }
+              >
+                {t("downloadData")}
+              </Button>
+            </div>
+          }
+        >
+          <Table
+            heads={["plan", "count", "buyers", "amount"]}
+            rows={s.sales
+              .filter(inCurrency)
+              .map((x) => [
+                x.plan,
+                x.sold,
+                x.buyers,
+                money(x.total, x.currency),
+              ])}
+          />
+        </Panel>
+      )}
+      {s.growth && (
+        <Panel title="growth">
+          <Table
+            heads={["time", "customers", "paused"]}
+            rows={s.growth.map((x) => [x.day, x.joined, x.paused])}
+          />
+        </Panel>
+      )}
+      {s.receipts && (
+        <Panel title="paymentLog">
+          <Table
+            heads={["order", "trace", "amount", "status", "time"]}
+            rows={s.receipts.map((x) => [
+              x.oid,
+              x.reference,
+              money(x.amount, x.currency),
+              <Badge label={x.status} />,
+              date(x.created),
+            ])}
+          />
+        </Panel>
+      )}
+      {s.logins && (
+        <Panel
+          title="loginLog"
+          tools={
+            <input
+              aria-label={t("filterUID")}
+              placeholder={t("filterUID")}
+              value={uid}
+              onChange={(e) => search(e.target.value.trim())}
+            />
+          }
+        >
+          <Table
+            heads={["UID", "time"]}
+            rows={s.logins
+              .filter((x) => !uid || String(x.uid) === uid)
+              .map((x) => [x.uid, date(x.created)])}
+          />
+        </Panel>
+      )}
+    </>
+  );
+}
+export function Network(props: PageProps) {
+  const { s, ask } = props;
+  const can = s.me![0].role !== "audit";
+  return (
+    <>
+      <Stats
+        items={[
+          ["nodes", s.nodes!.length],
+          ["recentDevices", s.online?.length ?? 0],
+          ["backlog", s.nodes!.reduce((v, x) => v + x.pending + x.backlog, 0)],
+        ]}
+      />
+      <Panel title="fleet">
+        <p>{t("fleetHint")}</p>
+        {s.nodes!.map((n) => (
+          <article className="caseItem" key={n.id}>
+            <div className="between">
+              <h3>
+                {n.name} · {n.region || "—"} {n.carrier}
+              </h3>
+              <Badge
+                label={
+                  n.revoked
+                    ? "revoked"
+                    : n.maintenance
+                      ? "maintenance"
+                      : n.fresh && n.running && n.observed && n.reachable
+                        ? "normal"
+                        : "unknown"
+                }
+              />
+            </div>
+            <div className="dataStrip">
+              {[
+                ["version", n.build || "—"],
+                [
+                  "probeSource",
+                  n.observed ? n.probe_source + " · " + n.latency + " ms" : "—",
+                ],
+                ["memory", dataSize(Math.round(n.memory / 1048576))],
+                ["cpuTime", n.cpu_ms + " ms"],
+                [
+                  "freeSpace",
+                  n.disk_free
+                    ? dataSize(Math.floor(n.disk_free / 1048576))
+                    : "—",
+                ],
+                [
+                  "rawUsage",
+                  dataSize(n.raw_mib) +
+                    " / " +
+                    (n.capacity ? dataSize(n.capacity) : "∞"),
+                ],
+                ["multiplier", n.rate / 100 + "×"],
+                ["cost", money(n.cost, "USD")],
+                ["expires", n.retired_at ? date(n.retired_at) : "—"],
+                ["recentDevices", n.recent],
+              ].map(([key, value]) => (
+                <div key={key}>
+                  <small>{t(String(key))}</small>
+                  <b>{value}</b>
+                </div>
+              ))}
+            </div>
+            {can && !n.revoked && (
+              <div className="actions">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: "metadata",
+                      action: "metadata",
+                      data: { id: n.id },
+                      hint: n.name + " · " + t("fleetHint"),
+                      fields: [
+                        ["region", "region", n.region],
+                        ["carrier", "carrier", n.carrier],
+                        num("rank", "rank", n.priority),
+                        num("rate", "rateUnits", n.rate),
+                        num("cost", "costUnits", n.cost),
+                        num("capacity", "capacity", n.capacity),
+                        num(
+                          "days",
+                          "retireDays",
+                          n.retired_at
+                            ? Math.max(
+                                1,
+                                Math.ceil(
+                                  (Date.parse(n.retired_at) - Date.now()) /
+                                    86400000,
+                                ),
+                              )
+                            : 0,
+                        ),
+                        pass,
+                      ],
+                    })
+                  }
+                >
+                  {t("metadata")}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: "cloneNode",
+                      action: "cloneNode",
+                      data: { id: n.id },
+                      fields: [["name", "name", n.name + " 2"], pass],
+                      hint: t("enrollHint"),
+                    })
+                  }
+                >
+                  {t("cloneNode")}
+                </Button>
+                {n.name !== "Local 01" && (
+                  <Button
+                    variant="danger"
+                    onClick={() =>
+                      ask({
+                        title: "renewNode",
+                        action: "renewNode",
+                        data: { id: n.id },
+                        fields: [pass],
+                        hint: t("renewHint"),
+                      })
+                    }
+                  >
+                    {t("renewNode")}
+                  </Button>
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </Panel>
+      <Panel title="recentDevices">
+        <Table
+          heads={["ID", "UID", "device", "time"]}
+          rows={(s.online ?? []).map((x) => [
+            x.node,
+            x.uid,
+            x.device,
+            date(x.seen),
+          ])}
+        />
+      </Panel>
+      <Records {...props} />
+    </>
+  );
+}
+export function Jobs({ s, ask }: PageProps) {
+  const p = s.policySettings![0];
+  return (
+    <>
+      <Panel
+        title="policySettings"
+        tools={
+          <Button
+            variant="outline"
+            onClick={() =>
+              ask({
+                title: "policySettings",
+                action: "policySettings",
+                fields: [
+                  num("threshold", "threshold", p.threshold),
+                  num("reward", "rewardPercent", p.reward),
+                  num("bonus", "bonus", p.bonus),
+                  ["segment", "signupGroup", p.signup_group],
+                  ["inviteOnly", "inviteOnly", p.signup_invite, "checkbox"],
+                  ["channel", "channelName", p.channels, ["mail", "telegram"]],
+                  pass,
+                ],
+              })
+            }
+          >
+            {t("edit")}
+          </Button>
+        }
+      >
+        <p>{t("localDeliveryHint")}</p>
+        <div className="dataStrip">
+          {[
+            ["threshold", p.threshold + "%"],
+            ["rewardPercent", p.reward + "%"],
+            ["signupGroup", p.signup_group],
+            ["channelName", t(p.channels)],
+            ["cleanupCount", s.cleanupCount],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{t(String(k))}</small>
+              <b>{v}</b>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="tasks">
+        <Table
+          heads={[
+            "jobName",
+            "status",
+            "lastRun",
+            "due",
+            "affected",
+            "failures",
+            "action",
+          ]}
+          rows={s.tasks!.map((x) => [
+            t(x.name),
+            <Badge
+              label={
+                x.enabled
+                  ? x.status === "pending"
+                    ? "waitingJob"
+                    : x.status
+                  : "disabled"
+              }
+            />,
+            x.last_run ? date(x.last_run) : "—",
+            date(x.due),
+            x.affected,
+            x.failures,
+            <div className="actions">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask({
+                    action: "schedule",
+                    title: "schedule",
+                    hint: t(x.name),
+                    fields: [
+                      num("amount", "minutes", x.minutes),
+                      ["enabled", "enabledTask", x.enabled, "checkbox"],
+                      pass,
+                    ],
+                    data: { kind: x.name },
+                  })
+                }
+              >
+                {t("schedule")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask({
+                    action: "job",
+                    title: "runJob",
+                    hint:
+                      t(x.name) +
+                      (x.name === "cleanup" ? " · " + s.cleanupCount : ""),
+                    data: { kind: x.name },
+                    fields: [pass],
+                  })
+                }
+              >
+                {t("runJob")}
+              </Button>
+            </div>,
+          ])}
+        />
+      </Panel>
+      <Panel
+        title="outbox"
+        tools={
+          <Button
+            onClick={() =>
+              ask({
+                title: "testDelivery",
+                action: "testDelivery",
+                fields: [pass],
+                hint: t("localDeliveryHint"),
+              })
+            }
+          >
+            {t("testDelivery")}
+          </Button>
+        }
+      >
+        <Table
+          heads={[
+            "time",
+            "UID",
+            "channelName",
+            "language",
+            "body",
+            "status",
+            "action",
+          ]}
+          rows={s.outbox!.map((x) => [
+            date(x.created),
+            x.uid,
+            t(x.channel),
+            x.lang,
+            t(x.kind) + " · " + x.message,
+            <Badge label={x.status === "pending" ? "waitingJob" : x.status} />,
+            x.attempts < 5 && x.status !== "pending" && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask({
+                    title: "retryMail",
+                    action: "retryMail",
+                    fields: [pass],
+                    data: { id: x.id },
+                  })
+                }
+              >
+                {t("retryMail")}
+              </Button>
+            ),
+          ])}
+        />
+      </Panel>
+    </>
+  );
+}

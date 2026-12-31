@@ -36,6 +36,9 @@ var operationsSchema string
 //go:embed migrations/004_local.sql
 var localSchema string
 
+//go:embed migrations/005_metering.sql
+var meteringSchema string
+
 type M = map[string]any
 type app struct {
 	db                          *sql.DB
@@ -53,6 +56,9 @@ type request struct {
 	session             string
 }
 type fields struct {
+	CpuMs, DiskFree int64
+	Known           map[int64]string
+
 	Port, Latency, Memory, Backlog int64
 	Build                          string
 
@@ -276,13 +282,15 @@ func (a *app) upkeep(ctx context.Context) {
 
 				`insert into observations select id,date_trunc('minute',now()),heartbeat>now()-interval '45 seconds',case when checked>now()-interval '45 seconds' then reachable end from nodes where enrolled and not revoked on conflict do nothing`,
 				`delete from observations where slot<now()-interval '30 days'`,
-				`INSERT INTO alerts(node) SELECT id FROM nodes WHERE enrolled AND NOT revoked AND NOT maintenance AND expires<now()-interval '1 minute' AND (heartbeat IS NULL OR heartbeat<now()-interval '45 seconds' OR NOT running OR (checked>now()-interval '45 seconds' AND NOT reachable)) ON CONFLICT DO NOTHING`,
-				`UPDATE alerts a SET resolved=now() FROM nodes n WHERE a.node=n.id AND resolved IS NULL AND (n.revoked OR (n.running AND n.heartbeat>now()-interval '45 seconds' AND n.reachable AND n.checked>now()-interval '45 seconds'))`,
+				`WITH opened AS (INSERT INTO alerts(node) SELECT id FROM nodes WHERE enrolled AND NOT revoked AND NOT maintenance AND expires<now()-interval '1 minute' AND (heartbeat IS NULL OR heartbeat<now()-interval '45 seconds' OR NOT running OR checked is null OR checked<now()-interval '45 seconds' OR NOT reachable OR backlog>=80) ON CONFLICT DO NOTHING RETURNING node)
+  INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'nodeAlert',s.channels,a.lang,opened.node::text FROM opened CROSS JOIN accounts a CROSS JOIN settings s WHERE a.role in ('tech','owner') and not a.suspended`,
+				`WITH closed AS (UPDATE alerts a SET resolved=now() FROM nodes n WHERE a.node=n.id AND resolved IS NULL AND (n.revoked OR (n.running AND n.backlog<80 AND n.heartbeat>now()-interval '45 seconds' AND n.reachable AND n.checked>now()-interval '45 seconds')) RETURNING a.node)
+  INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'alertClosed',s.channels,a.lang,closed.node::text FROM closed CROSS JOIN accounts a CROSS JOIN settings s WHERE a.role in ('tech','owner') and not a.suspended`,
 				"delete from sessions where expires<=now()", "delete from mailbox where expires<=now()",
 				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon)
   UPDATE coupons SET remaining=remaining+x.n FROM (SELECT coupon,count(*) n FROM old GROUP BY coupon) x WHERE code=x.coupon`,
-				`WITH soon AS (INSERT INTO reminders SELECT uid,oid FROM periods WHERE NOT revoked AND ends BETWEEN now() AND now()+interval '3 days' AND NOT EXISTS(SELECT 1 FROM periods p WHERE p.uid=periods.uid AND NOT p.revoked AND p.ends>periods.ends) ON CONFLICT DO NOTHING RETURNING uid,oid)
-  INSERT INTO events(uid,kind,message) SELECT uid,'expiring',oid::text FROM soon`,
+				`WITH soon AS (INSERT INTO reminders SELECT uid,oid FROM periods WHERE NOT revoked AND ends BETWEEN now() AND now()+interval '3 days' AND NOT EXISTS(SELECT 1 FROM periods p WHERE p.uid=periods.uid AND NOT p.revoked AND p.ends>periods.ends) ON CONFLICT DO NOTHING RETURNING uid,oid), added AS (INSERT INTO events(uid,kind,message) SELECT uid,'expiring',oid::text FROM soon RETURNING uid,message)
+  INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'expiring',s.channels,a.lang,x.message FROM added x JOIN accounts a ON a.id=x.uid CROSS JOIN settings s`,
 			} {
 				if _, err := a.db.ExecContext(c, stmt); err != nil {
 					log.Printf("maintenance %T", err)
@@ -306,7 +314,7 @@ func main() {
 	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
 		log.Fatal("invalid local configuration")
 	}
-	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema); err != nil {
+	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema); err != nil {
 		log.Fatal("migration failed ", err)
 	}
 	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))

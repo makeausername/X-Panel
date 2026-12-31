@@ -71,9 +71,19 @@ export function download(name: string, data: unknown) {
 export async function call(
   action: string,
   body?: Body,
+  params?: URLSearchParams,
 ): Promise<Result & State> {
+  if (action === "pay") {
+    const v = await call("intent", body);
+    return call("confirm", { ...body, ...(v as unknown as Body) });
+  }
   const resp = await fetch(
-    "/api/" + area + "/" + (action ? "action/" + action : "state"),
+    "/api/" +
+      area +
+      "/" +
+      (action
+        ? "action/" + action
+        : "state" + (params ? "?" + params.toString() : "")),
     {
       method: action ? "POST" : "GET",
       headers: { "Content-Type": "application/json", "X-Panel": "local" },
@@ -128,6 +138,8 @@ export function Badge({ label }: { label: string }) {
     "verified",
     "current",
     "done",
+    "cleared",
+    "deliveredLocal",
     "answered",
   ].includes(label);
   const bad = [
@@ -235,7 +247,22 @@ export function Fields({ fields }: { fields: Field[] }) {
               type={type}
               defaultValue={String(v)}
               autoComplete={type === "password" ? "current-password" : "off"}
-              required={!["coupon", "link", "uidOpt", "codeOpt"].includes(name)}
+              required={
+                ![
+                  "coupon",
+                  "link",
+                  "uidOpt",
+                  "codeOpt",
+                  "segment",
+                  "category",
+                  "categoryEn",
+                  "region",
+                  "carrier",
+                  "icon",
+                  "headline",
+                  "headlineEn",
+                ].includes(name)
+              }
               maxLength={255}
             />
           )}

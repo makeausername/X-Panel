@@ -39,8 +39,27 @@ for (const scope of ["user", "admin"]) {
       }
     }
     await expect(page.locator("nav")).toBeVisible();
+    const announcement = page.getByRole("dialog");
+    const shown =
+      !admin &&
+      (await announcement.waitFor({ timeout: 1800 }).then(
+        () => true,
+        () => false,
+      ));
+    if (!admin && process.env.XP_EXPECT_NOTICE === "1")
+      expect(shown).toBe(true);
+    if (shown) {
+      await expect(page.getByRole("dialog")).toContainText(
+        /新版公告|Updated announcement/,
+      );
+      await page.locator("footer button").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator("nav")).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
     const size = await page.locator("nav button").count();
-    expect(size).toBeGreaterThanOrEqual(admin ? 13 : 9);
+    expect(size).toBeGreaterThanOrEqual(admin ? 23 : 12);
     for (const language of ["zh-CN", "en-US"]) {
       if ((await page.locator("html").getAttribute("lang")) !== language) {
         await page.locator(".tools button").first().click();
@@ -71,6 +90,10 @@ for (const scope of ["user", "admin"]) {
     }
     await page.setViewportSize({ width: 1280, height: 880 });
     if (admin) {
+      await page.locator("nav button").first().click();
+      await expect(
+        page.locator(".canvas").getByText("1 / 1", { exact: true }),
+      ).toBeVisible();
       await page.locator("nav button").nth(2).click();
       await page.locator(".panel>header .btn").first().click();
       await expect(page.getByRole("dialog")).toBeVisible();
@@ -80,6 +103,33 @@ for (const scope of ["user", "admin"]) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.getByText("UI test").first()).toBeVisible();
     } else {
+      await page.locator("nav button").filter({ hasText: "My wallet" }).click();
+      await page.getByRole("button", { name: "Simulate top-up" }).click();
+      await page.locator("[name=amount]").fill("10");
+      await page.locator("footer button").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByText("Ledger", { exact: true }).first(),
+      ).toBeVisible();
+      await page
+        .locator("nav button")
+        .filter({ hasText: "Subscriptions" })
+        .click();
+      await expect(page.locator(".canvas .panel").first()).toBeVisible();
+      await page
+        .getByRole("button", { name: "Create profile" })
+        .first()
+        .click();
+      await page.locator("[name=password]").fill(login.password);
+      await page.locator("footer button").click();
+      await page.getByRole("button", { name: "Test 1 MiB transfer" }).waitFor();
+      await page.waitForTimeout(4000);
+      await page.getByRole("button", { name: "Test 1 MiB transfer" }).click();
+      await expect(page.getByText(/Received 1 MiB/)).toBeVisible();
+      await page
+        .getByRole("button", { name: "Close", exact: true })
+        .last()
+        .click();
       await page.locator("nav button").nth(1).click();
       await page
         .getByRole("button", { name: "Renew", exact: true })

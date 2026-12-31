@@ -10,7 +10,7 @@ func (r *request) extendedState(d M, admin bool) {
 	}
 	if !admin || r.can("tech audit") {
 		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
-		d["usage"] = r.list("select node,uid,source,coalesce(raw_mib,mib) raw_mib,mib,rate,happened,created from usage_batches where $1 or uid=$2 order by created desc limit 100", admin, uid)
+		d["usage"] = r.list("select node,uid,source,coalesce(raw_mib,mib) raw_mib,round(hundredths/100.0,2) as mib,rate,happened,created from rated_usage where $1 or uid=$2 order by created desc limit 100", admin, uid)
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {

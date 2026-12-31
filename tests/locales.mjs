@@ -10,6 +10,10 @@ for (const k of Object.keys(en)) {
 }
 for (const path of [
   "admin/main.tsx",
+  "admin/operations.tsx",
+  "admin/brand.tsx",
+  "frontend/services.tsx",
+  "shared/operations.tsx",
   "frontend/main.tsx",
   "shared/app.tsx",
   "shared/ui.tsx",

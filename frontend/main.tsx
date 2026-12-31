@@ -1,3 +1,6 @@
+import { Clients, Subscriptions, WalletPage } from "./services";
+import { Incidents, IdentityTools, Refunds } from "../shared/operations";
+import { CloudDownload, WalletCards, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import {
   House,
@@ -74,7 +77,23 @@ function Portal(props: PageProps) {
   );
   switch (page) {
     case "account":
-      return <Account {...props} />;
+      return (
+        <>
+          <Account {...props} />
+          <IdentityTools {...props} />
+        </>
+      );
+    case "subscriptions":
+      return <Subscriptions {...props} />;
+    case "walletPage":
+      return (
+        <>
+          <WalletPage {...props} />
+          <Ledger s={s} />
+        </>
+      );
+    case "reviews":
+      return <Incidents {...props} />;
     case "shop":
       return (
         <>
@@ -82,8 +101,13 @@ function Portal(props: PageProps) {
           <div className="plans">
             {s.plans.map((p) => (
               <section className="plan" key={p.id}>
+                {p.category && (
+                  <small>{bilingual(p.category, p.category_en)}</small>
+                )}
                 <h2>{bilingual(p.name, p.en)}</h2>
-                <strong>{money(p.price, p.currency)}</strong>
+                <strong>
+                  {p.trial ? t("trial") : money(p.price, p.currency)}
+                </strong>
                 <small>
                   {p.addon ? t("pack") : p.months + " " + t("month")}
                 </small>
@@ -115,14 +139,14 @@ function Portal(props: PageProps) {
                       hint:
                         bilingual(p.name, p.en) +
                         " · " +
-                        money(p.price, p.currency) +
+                        (p.trial ? t("trial") : money(p.price, p.currency)) +
                         "\n" +
                         (p.addon
                           ? t("packHint")
                           : a && a.plan !== p.id
                             ? t("upgradeHint")
                             : t("quote")),
-                      fields: [["coupon", "coupon"]],
+                      fields: p.trial ? [] : [["coupon", "coupon"]],
                       data: {
                         id: p.id,
                         revision: p.revision,
@@ -155,6 +179,7 @@ function Portal(props: PageProps) {
         <>
           {wallet}
           <Orders {...props} />
+          <Refunds {...props} />
           <Ledger s={s} />
         </>
       );
@@ -215,6 +240,7 @@ function Portal(props: PageProps) {
     case "guide":
       return (
         <>
+          <Clients {...props} />
           <Panel title="step1">
             <div className="actions">
               {["Windows", "macOS", "Android", "iOS", "Linux"].map((p) => (
@@ -257,11 +283,22 @@ function Portal(props: PageProps) {
       );
     case "notice":
       return (
-        <Panel title="notice">
+        <Panel
+          title="notice"
+          tools={
+            <Button
+              variant="outline"
+              onClick={() => ask({ title: "markRead", action: "markRead" })}
+            >
+              {t("markRead")}
+            </Button>
+          }
+        >
           {note && <p>{note}</p>}
           {s.events!.map((v) => (
             <div className="line" key={v.id}>
               <span>
+                {v.id > me.read_until && <span className="unread" />}
                 {t(v.kind)} · {v.message}
               </span>
               <small>{date(v.created)}</small>
@@ -279,7 +316,9 @@ function Portal(props: PageProps) {
             ]}
           />
           <Panel title="rewards">
-            <p>{t("rewardHint")}</p>
+            <p>
+              {brand.reward}% · {t("rewardInfo")}
+            </p>
             <Button
               onClick={() =>
                 navigator.clipboard.writeText(
@@ -334,22 +373,38 @@ function Portal(props: PageProps) {
               {t("contact")} · {brand.contact}
             </small>
           </Panel>
+          <Button
+            variant="outline"
+            onClick={() =>
+              ask({
+                action: "ticket",
+                title: "human",
+                fields: [
+                  ["name", "name", term],
+                  ["text", "body", term, "textarea"],
+                ],
+              })
+            }
+          >
+            {t("human")}
+          </Button>
           <Tickets {...props} />
         </>
       );
     default:
       return (
         <>
-          {note && (
-            <div className="bulletin">
-              <Bell />
-              {note}
-            </div>
-          )}
           <section className="hero">
             <Globe />
             <small>{brand.name}</small>
-            <h2>{a ? bilingual(a.name, a.en) : t("welcome")}</h2>
+            <h2>
+              {a
+                ? bilingual(a.name, a.en)
+                : bilingual(
+                    brand.branding.headline || "",
+                    brand.branding.headline_en || "",
+                  ) || t("welcome")}
+            </h2>
             {a ? (
               <>
                 <p>
@@ -435,6 +490,9 @@ mount(Portal, () => [
   ["portal", House],
   ["shop", Store],
   ["orders", ReceiptText],
+  ["subscriptions", CloudDownload],
+  ["walletPage", WalletCards],
+  ["reviews", ShieldAlert],
   ["guide", BookOpen],
   ["devices", MonitorSmartphone],
   ["notice", Bell],

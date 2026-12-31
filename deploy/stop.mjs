@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { freshName } from "./instance.mjs";
 const dir = process.argv.includes("--fresh")
-  ? "first-run"
+  ? freshName()
   : process.argv.includes("--test")
     ? "verify"
     : "work";

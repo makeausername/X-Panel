@@ -20,6 +20,7 @@ import (
 )
 
 type snapshot struct {
+	Poll        uint64
 	Revision    int64
 	Maintenance bool
 	Users       []agent.User
@@ -44,19 +45,23 @@ func syncOnce(path, key string) error {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	port, _ := strconv.Atoi(os.Getenv("XP_PORT"))
-	cfg, err := agent.Post("node", key, agent.Report{Build: "0.2.0", Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	var known map[int64]string
+	if s.Poll%20 != 0 {
+		known = agent.Inventory(s.Users)
+	}
+	cpu, free := resources(filepath.Dir(path))
+	cfg, err := agent.Post("node", key, agent.Report{Known: known, CpuMs: cpu, DiskFree: free, Build: "0.2.0", Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
 	if cfg.Revision < s.Revision || cfg.Revision == 0 || cfg.Ack != s.Pending.Batch {
 		return errors.New("version/ack mismatch")
 	}
-	for _, u := range cfg.Users {
-		if u.UID <= 0 || u.Remaining <= 0 || u.Ends.IsZero() {
-			return errors.New("invalid user")
-		}
+	users, err := agent.Apply(s.Users, cfg)
+	if err != nil {
+		return err
 	}
-	next := &snapshot{Revision: cfg.Revision, Maintenance: cfg.Maintenance, Users: cfg.Users, Seen: time.Now()}
+	next := &snapshot{Poll: s.Poll + 1, Revision: cfg.Revision, Maintenance: cfg.Maintenance, Users: users, Seen: time.Now()}
 	if len(cfg.Samples) > 0 {
 		next.Pending = cfg.Samples[0]
 	}
@@ -105,7 +110,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 16 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
 		if r.URL.Path == "/content" {
 			serveContent(w, r, dir, key, s)

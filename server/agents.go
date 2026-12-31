@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
+	"xpanel.local/shared/agent"
 )
 
 func (r *request) syncAgent(kind string) M {
@@ -24,8 +26,12 @@ func (r *request) syncAgent(kind string) M {
 		r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='loopback' where port=$3 and not revoked", f.Reachable, f.Latency, f.Port)
 		return nil
 	case "enroll":
+		// Only one secondary listener is available in the loopback launcher.
+		allowed(r.count("select count(*) from nodes where digest=$1 and expires>now() and not enrolled and not revoked", hash(token)) == 1)
+		r.count("select id from nodes where digest=$1 for update", hash(r.agent))
+		require(r.count("select count(*) from nodes where enrolled and not revoked and digest<>$1", hash(r.agent)) == 0, 409, "limit")
 		secret := random(32)
-		allowed(r.exec("update nodes set enrolled=true,digest=$1 where digest=$2 and expires>now() and not enrolled and not revoked", hash(secret), hash(token)) == 1)
+		allowed(r.exec("update nodes set enrolled=true,expires=now(),digest=$1 where digest=$2 and expires>now() and not enrolled and not revoked", hash(secret), hash(token)) == 1)
 		return M{"token": secret}
 	case "node":
 		var id, rev int64
@@ -33,7 +39,7 @@ func (r *request) syncAgent(kind string) M {
 		var paused bool
 		allowed(r.row("select id,revision,group_name,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &group, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
-		valid(len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
+		valid(f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
 		if f.Port > 0 {
 			if hash(token) == hash(r.agent) {
 				allowed(int(f.Port) == r.localPort(1))
@@ -41,7 +47,7 @@ func (r *request) syncAgent(kind string) M {
 				allowed(int(f.Port) == r.localPort(2))
 			}
 		}
-		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog)
+		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7,cpu_ms=$8,disk_free=$9 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog, f.CpuMs, f.DiskFree)
 		paused = paused || r.count("select count(*) from nodes where id=$1 and retired_at<=now()", id) > 0
 		capacity := r.count("select capacity from nodes where id=$1", id)
 		if capacity > 0 && r.nodeLoad(id) >= capacity {
@@ -58,7 +64,12 @@ func (r *request) syncAgent(kind string) M {
 				r.exec("insert into usage_batches(node,batch,uid,mib,happened,raw_mib,rate) select id,$2,$3,($4::bigint*rate+99)/100,$5,$4,rate from nodes where id=$1", id, f.Batch, f.UID, f.Mib, ts)
 			}
 		}
-		return M{"revision": rev, "maintenance": paused, "ack": f.Batch, "users": r.list(`select s.uid,s.ends,s.quota-s.used remaining,s.speed,s.devices,c.digest credential from active_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.used<s.quota order by s.uid`, paused, group),
+		raw := r.list(`select s.uid,s.ends,s.quota-s.used remaining,s.speed,s.devices,c.digest credential from active_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.used<s.quota order by s.uid`, paused, group)
+		var users []agent.User
+		check(json.Unmarshal(raw, &users))
+		delta := len(f.Known) > 0
+		changed, removed := agent.Changes(users, f.Known)
+		return M{"revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "removed": removed,
 			"samples": r.list("select id::text batch,uid,mib,happened from samples where node=$1 order by id limit 1", id)}
 	default:
 		valid(false)

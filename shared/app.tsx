@@ -23,6 +23,7 @@ import {
 import type { Command, Field, PageProps, State } from "./model";
 import {
   area,
+  bilingual,
   Button,
   Fields,
   Secret,
@@ -41,15 +42,19 @@ const client = new QueryClient({
 });
 const isAdmin = area === "admin";
 export type NavItem = [string, LucideIcon];
-function Brand({ name }: { name: string }) {
+function Brand({ name, icon }: { name: string; icon?: string }) {
   return (
     <div className="brand">
-      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden>
-        <path
-          fill="currentColor"
-          d="M2 4h11l9 12-6 8zM18 26l6-8 14 18H27zM2 36l10-13 5 7-4 6zM23 10l5-6h10L28 17z"
-        />
-      </svg>
+      {icon ? (
+        <span className="brandStamp">{icon}</span>
+      ) : (
+        <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden>
+          <path
+            fill="currentColor"
+            d="M2 4h11l9 12-6 8zM18 26l6-8 14 18H27zM2 36l10-13 5 7-4 6zM23 10l5-6h10L28 17z"
+          />
+        </svg>
+      )}
       <b>{name}</b>
     </div>
   );
@@ -184,13 +189,13 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
   return (
     <main className="welcome">
       <section className="poster">
-        <Brand name={s.settings[0].name} />
+        <Brand name={s.settings[0].name} icon={s.settings[0].branding.icon} />
         <div>
           <h1>{t(isAdmin ? "admin" : "portalEntry")}</h1>
           <p>{t(isAdmin ? "adminIntro" : "intro")}</p>
         </div>
         <Globe />
-        <small>{t("local")} · 0.1</small>
+        <small>{t("local")} · 0.2</small>
       </section>
       <section className="signin">
         <div className="loginbox">
@@ -273,6 +278,7 @@ export function mount(
     useTranslation(undefined, { i18n });
     const [dark, setDark] = useState(localStorage.getItem("xp-dark") === "1"),
       [open, setOpen] = useState(false),
+      [filter, searchMenu] = useState(""),
       [cmd, ask] = useState<Command>(),
       [page, setPage] = useState(location.hash.slice(1)),
       [toast, notify] = useState("");
@@ -291,6 +297,7 @@ export function mount(
       location.hash = v;
       setPage(v);
       setOpen(false);
+      searchMenu("");
       window.scrollTo(0, 0);
     };
     useEffect(() => {
@@ -306,6 +313,34 @@ export function mount(
       if (me) void setLang(me.lang);
       ask(undefined);
     }, [me?.id]);
+    const announcement = brand ? bilingual(brand.notice, brand.notice_en) : "";
+    useEffect(() => {
+      if (
+        !isAdmin &&
+        selected === "portal" &&
+        me &&
+        brand &&
+        announcement &&
+        me.notice_read < brand.notice_version
+      ) {
+        ask((previous) =>
+          previous && previous.action !== "readNotice"
+            ? previous
+            : {
+                title: "readNotice",
+                action: "readNotice",
+                data: { revision: brand.notice_version },
+                hint: announcement,
+              },
+        );
+      }
+    }, [
+      selected,
+      me?.id,
+      me?.notice_read,
+      brand?.notice_version,
+      announcement,
+    ]);
     useEffect(() => {
       if (!toast) return;
       const id = setTimeout(() => notify(""), 3000);
@@ -372,7 +407,7 @@ export function mount(
         </>
       );
     return (
-      <div className="shell">
+      <div className={brand?.branding.compact ? "shell compact" : "shell"}>
         {open && (
           <button
             className="scrim"
@@ -381,19 +416,84 @@ export function mount(
           />
         )}
         <aside className={open ? "opened" : ""}>
-          <Brand name={brand!.name} />
-          <small>{t(isAdmin ? "admin" : "portalEntry")}</small>
+          <Brand name={brand!.name} icon={brand!.branding.icon} />
+          <input
+            className="menuSearch"
+            type="search"
+            aria-label={t("menuSearch")}
+            placeholder={t("menuSearch")}
+            value={filter}
+            onChange={(e) => searchMenu(e.target.value)}
+          />
           <nav>
-            {entries.map(([k, Icon]) => (
-              <button
-                key={k}
-                aria-current={selected === k ? "page" : undefined}
-                onClick={() => go(k)}
-              >
-                <Icon />
-                {t(k)}
-              </button>
-            ))}
+            {Object.entries(
+              isAdmin
+                ? {
+                    workspace: [
+                      "home",
+                      "people",
+                      "plans",
+                      "directory",
+                      "catalog",
+                    ],
+                    paymentsGroup: [
+                      "orders",
+                      "financePage",
+                      "giftCards",
+                      "refundQueue",
+                      "reports",
+                      "marketing",
+                    ],
+                    infrastructure: ["nodes", "fleet", "reviews", "activity"],
+                    helpGroup: ["tickets", "library"],
+                    preferencesGroup: [
+                      "site",
+                      "branding",
+                      "tasks",
+                      "team",
+                      "system",
+                      "account",
+                    ],
+                  }
+                : {
+                    workspace: ["portal", "shop", "orders", "walletPage"],
+                    infrastructure: ["subscriptions", "guide", "devices"],
+                    helpGroup: [
+                      "notice",
+                      "rewards",
+                      "supportPage",
+                      "reviews",
+                      "account",
+                    ],
+                  },
+            ).map(([label, keys]) => {
+              const items = (keys ?? [])
+                .map((k) => entries.find((item) => item[0] === k))
+                .filter(
+                  (x): x is NavItem =>
+                    !!x &&
+                    t(x[0]).toLowerCase().includes(filter.trim().toLowerCase()),
+                );
+              return items.length ? (
+                <section key={label}>
+                  <h3>{t(label)}</h3>
+                  {items.map(([k, Icon]) => (
+                    <button
+                      key={k}
+                      aria-current={selected === k ? "page" : undefined}
+                      onClick={() => go(k)}
+                    >
+                      <Icon />
+                      {t(k)}
+                    </button>
+                  ))}
+                </section>
+              ) : null;
+            })}
+            {filter &&
+              !entries.some(([k]) =>
+                t(k).toLowerCase().includes(filter.trim().toLowerCase()),
+              ) && <p className="empty">{t("empty")}</p>}
           </nav>
           <div className="profile">
             <div className="avatar">{me.email[0].toUpperCase()}</div>

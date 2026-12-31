@@ -30,10 +30,10 @@ func (r *request) claim(identity string) M {
 	allowed(r.row("select id,group_name,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
 	var uid, speed, available int64
 	allowed(r.row("select a.id from accounts a join credentials c on c.uid=a.id where c.digest=$1 and not a.suspended for update of a,c", hash(f.Token)).Scan(&uid) == nil)
-	allowed(r.row("select speed,quota-used from active_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
+	allowed(r.row("select speed,quota*100-coalesce((select sum(hundredths)::bigint from rated_usage b where b.uid=s.uid and b.happened>=s.cycle_start and b.happened<s.ends),0) from active_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
-	pending := r.count("select coalesce(sum((mib*rate+99)/100),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
-	require(available-pending >= (rate+99)/100, 409, "limit")
+	pending := r.count("select coalesce(sum(mib*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
+	require(available-pending >= rate, 409, "limit")
 	require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) == 0, 409, "busyTransfer")
 	if capacity > 0 {
 		require(r.nodeLoad(node) < capacity, 409, "limit")

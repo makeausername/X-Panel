@@ -1,13 +1,16 @@
 openapi: 3.0.3
 info:
   title: X-Panel isolated local API
-  version: 0.1.0
+  version: 0.2.0
 paths:
   /api/{area}/state:
     parameters:
       - $ref: '#/components/parameters/Area'
     get:
       summary: Scoped snapshot. Anonymous requests receive storefront and setup status only.
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000}}
       responses:
         '200': {description: Identity scoped view. Amounts in integer cents and counters in MiB.}
         '503': {description: Database unavailable}
@@ -36,7 +39,7 @@ paths:
       summary: Local node or probe, bearer per identity. Retain and retry the same batch ID until acknowledged.
       security: [{agent: []}]
       parameters:
-        - {name: kind, in: path, required: true, schema: {type: string, enum: [enroll, node, probe]}}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [enroll, node, probe, claim, complete]}}
       requestBody:
         content:
           application/json:

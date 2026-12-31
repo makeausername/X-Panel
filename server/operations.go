@@ -60,9 +60,9 @@ func (r *request) operate() M {
 			valid(len(f.Headline) <= 140 && len(f.HeadlineEn) <= 180 && len([]rune(f.Icon)) <= 3 && color.MatchString(f.Color) && len(f.Name) > 0 && len(f.Name) < 80)
 			data, err := json.Marshal(M{"headline": f.Headline, "headline_en": f.HeadlineEn, "icon": f.Icon, "compact": f.Enabled})
 			check(err)
-			r.exec("update settings set previous_brand=jsonb_build_object('branding',branding,'name',name,'color',color),branding=$1::jsonb,color=$2,name=$3", string(data), f.Color, f.Name)
+			r.exec("update settings set previous_brand=jsonb_build_object('branding',branding,'name',name,'color',color,'notice',notice,'notice_en',notice_en,'policy',policy,'policy_en',policy_en),branding=$1::jsonb,color=$2,name=$3,notice_version=notice_version+case when $4 and (notice<>$5 or notice_en<>$6) then 1 else 0 end,notice=case when $4 then $5 else notice end,notice_en=case when $4 then $6 else notice_en end,policy=case when $4 then $7 else policy end,policy_en=case when $4 then $8 else policy_en end", string(data), f.Color, f.Name, f.Kind == "site", f.Notice, f.NoticeEn, f.Policy, f.PolicyEn)
 		case "rollbackBrand":
-			require(r.exec("update settings set branding=previous_brand->'branding',name=previous_brand->>'name',color=previous_brand->>'color',previous_brand=null where previous_brand is not null") == 1, 409, "changed")
+			require(r.exec("update settings set branding=previous_brand->'branding',name=previous_brand->>'name',color=previous_brand->>'color',notice_version=notice_version+case when notice<>previous_brand->>'notice' or notice_en<>previous_brand->>'notice_en' then 1 else 0 end,notice=coalesce(previous_brand->>'notice',notice),notice_en=coalesce(previous_brand->>'notice_en',notice_en),policy=coalesce(previous_brand->>'policy',policy),policy_en=coalesce(previous_brand->>'policy_en',policy_en),previous_brand=null where previous_brand is not null") == 1, 409, "changed")
 		case "policySettings":
 			valid(f.Threshold >= 1 && f.Threshold <= 100 && f.Reward >= 0 && f.Reward <= 100 && f.Bonus >= 0 && f.Bonus <= 10000 && safeCode.MatchString(f.Segment) && (f.Channel == "mail" || f.Channel == "telegram"))
 			r.exec("update settings set threshold=$1,reward=$2,bonus=$3,signup_group=$4,signup_invite=$5,channels=$6", f.Threshold, f.Reward, f.Bonus, f.Segment, f.InviteOnly, f.Channel)

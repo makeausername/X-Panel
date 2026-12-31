@@ -44,7 +44,7 @@ func (r *request) adminCommand() M {
 			u, err := url.Parse(f.Link)
 			valid(err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil)
 		}
-		r.exec(`update settings set name=$1,color=$2,timezone=$3,contact=$4,notice=$5,notice_en=$6,guide=$7,guide_en=$8,link=$9,policy=$10,policy_en=$11`, f.Name, f.Color, f.Zone, f.Contact, f.Notice, f.NoticeEn, f.Guide, f.GuideEn, f.Link, f.Policy, f.PolicyEn)
+		r.exec(`update settings set previous_brand=jsonb_build_object('branding',branding,'name',name,'color',color,'notice',notice,'notice_en',notice_en,'policy',policy,'policy_en',policy_en),notice_version=notice_version+case when notice is distinct from $5 or notice_en is distinct from $6 then 1 else 0 end,name=$1,color=$2,timezone=$3,contact=$4,notice=$5,notice_en=$6,guide=$7,guide_en=$8,link=$9,policy=$10,policy_en=$11`, f.Name, f.Color, f.Zone, f.Contact, f.Notice, f.NoticeEn, f.Guide, f.GuideEn, f.Link, f.Policy, f.PolicyEn)
 	case "registration", "payments", "license":
 		allowed(r.can(""))
 		r.reauth()

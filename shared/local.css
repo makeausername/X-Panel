@@ -1,0 +1,220 @@
+.shell .menuSearch {
+  margin: 22px 4px 8px;
+  width: calc(100% - 8px);
+  padding: 8px 12px;
+  background: var(--bg);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.shell nav section {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.shell nav h3 {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  padding: 13px 12px 5px;
+  text-transform: uppercase;
+}
+.shell nav button {
+  width: 100%;
+  text-align: left;
+  min-height: 37px;
+}
+.shell.compact nav button {
+  min-height: 32px;
+  padding-block: 5px;
+}
+.brandStamp {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 3px 6px;
+  background: var(--accent);
+  color: white;
+  border-radius: 10px;
+  font-size: 16px;
+}
+.launch,
+.brandPreview {
+  background: linear-gradient(118deg, #112642, #183864 67%, #214f7b);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  color: #fff;
+  border-radius: 18px;
+  padding: 24px 28px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.launch:after {
+  content: "";
+  position: absolute;
+  inset: -300px -160px -260px 36%;
+  background: repeating-radial-gradient(
+    ellipse at center,
+    transparent 0px 15px,
+    #8ebcef26 16px,
+    transparent 17px 28px
+  );
+  transform: rotate(27deg);
+  z-index: -1;
+}
+.launch small,
+.launch p,
+.brandPreview p {
+  color: #d2e4ff;
+}
+.launch h2,
+.brandPreview h2 {
+  font-size: 26px;
+  margin: 6px 0;
+}
+.launch p,
+.brandPreview p {
+  margin: 0;
+  max-width: 54ch;
+}
+.completion {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 230px);
+  flex: none;
+}
+.completion strong {
+  font-size: 23px;
+}
+.completion progress {
+  width: 100%;
+  height: 9px;
+  accent-color: #70e2c2;
+}
+.brandEdit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.brandPreview {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  background-image: linear-gradient(115deg, #0816389c, #08163833);
+  word-break: break-word;
+}
+.caseItem {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.caseItem:last-child {
+  border: 0;
+}
+.caseItem small,
+.dataStrip small {
+  color: var(--muted);
+  display: block;
+}
+.dataStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.dataStrip > div {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.caseItem .actions,
+.brandEdit + .actions,
+.actions + .actions,
+.secret + .actions {
+  margin-top: 14px;
+}
+.panel .actions input,
+.panel .actions select,
+.panel select {
+  max-width: 100%;
+  min-width: 0;
+}
+.panel .actions input {
+  width: min(280px, 100%);
+}
+.panel td small {
+  display: block;
+}
+.panel td input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.shell .secret code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+}
+.shell .secret {
+  min-width: 0;
+  max-width: 100%;
+}
+.unread {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 8px;
+}
+@media (max-width: 680px) {
+  .brandEdit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .launch {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 20px;
+  }
+  .completion {
+    width: 100%;
+    display: flex;
+    align-items: center;
+  }
+  .completion strong {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+  .panel .actions {
+    flex-wrap: wrap;
+  }
+  .caseItem .between {
+    flex-wrap: wrap;
+  }
+  .dataStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .brandPreview {
+    padding: 20px;
+  }
+  .shell .menuSearch {
+    margin-top: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

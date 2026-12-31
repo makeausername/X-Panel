@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHmac, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 const baseURL = "http://127.0.0.1:4287";
-const dir = ".local/first-run/";
+import { freshName } from "../deploy/instance.mjs";
+const dir = ".local/" + freshName() + "/";
 function otp(secret) {
   const bits = Array.from(secret, (x) =>
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(x).toString(2).padStart(5, "0"),
