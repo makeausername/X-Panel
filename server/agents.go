@@ -10,9 +10,18 @@ func (r *request) syncAgent(kind string) M {
 	allowed(ok && len(token) >= 32)
 	f := r.in
 	switch kind {
+	case "claim":
+		return r.claim(token)
+	case "complete":
+		return r.finishTransfer(token)
 	case "probe":
 		allowed(hash(token) == hash(r.probe))
-		r.exec("update nodes set checked=now(),reachable=$1 where name='Local 01' and not revoked", f.Reachable)
+		valid(f.Latency >= 0 && f.Latency <= 60000)
+		if f.Port == 0 {
+			f.Port = int64(r.localPort(1))
+		}
+		valid(int(f.Port) == r.localPort(1) || int(f.Port) == r.localPort(2))
+		r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='loopback' where port=$3 and not revoked", f.Reachable, f.Latency, f.Port)
 		return nil
 	case "enroll":
 		secret := random(32)
@@ -24,19 +33,32 @@ func (r *request) syncAgent(kind string) M {
 		var paused bool
 		allowed(r.row("select id,revision,group_name,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &group, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
-		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2 where id=$3", f.Running, f.Revision, id)
+		valid(len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
+		if f.Port > 0 {
+			if hash(token) == hash(r.agent) {
+				allowed(int(f.Port) == r.localPort(1))
+			} else {
+				allowed(int(f.Port) == r.localPort(2))
+			}
+		}
+		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog)
+		paused = paused || r.count("select count(*) from nodes where id=$1 and retired_at<=now()", id) > 0
+		capacity := r.count("select capacity from nodes where id=$1", id)
+		if capacity > 0 && r.nodeLoad(id) >= capacity {
+			paused = true
+		}
 		if f.Batch != "" {
 			ts, err := time.Parse(time.RFC3339Nano, f.Happened)
 			valid(err == nil && len(f.Batch) <= 64 && f.Mib > 0 && f.Mib < 1000000 && ts.Before(time.Now().Add(time.Second)))
 			if r.count("select count(*) from usage_batches where node=$1 and batch=$2", id, f.Batch) > 0 {
-				require(r.count("select count(*) from usage_batches where node=$1 and batch=$2 and uid=$3 and mib=$4 and happened=$5", id, f.Batch, f.UID, f.Mib, ts) == 1, 409, "conflict")
+				require(r.count("select count(*) from usage_batches where node=$1 and batch=$2 and uid=$3 and coalesce(raw_mib,mib)=$4 and happened=$5", id, f.Batch, f.UID, f.Mib, ts) == 1, 409, "conflict")
 			} else {
 				// Sandbox only consumes samples issued to this exact node.
 				allowed(r.exec("delete from samples where node=$1 and id::text=$2 and uid=$3 and mib=$4 and happened=$5", id, f.Batch, f.UID, f.Mib, ts) == 1)
-				r.exec("insert into usage_batches(node,batch,uid,mib,happened) values($1,$2,$3,$4,$5)", id, f.Batch, f.UID, f.Mib, ts)
+				r.exec("insert into usage_batches(node,batch,uid,mib,happened,raw_mib,rate) select id,$2,$3,($4::bigint*rate+99)/100,$5,$4,rate from nodes where id=$1", id, f.Batch, f.UID, f.Mib, ts)
 			}
 		}
-		return M{"revision": rev, "maintenance": paused, "ack": f.Batch, "users": r.list(`select s.uid,s.ends,s.quota-s.used remaining,s.speed,s.devices,c.digest credential from active_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and s.used<s.quota order by s.uid`, paused, group),
+		return M{"revision": rev, "maintenance": paused, "ack": f.Batch, "users": r.list(`select s.uid,s.ends,s.quota-s.used remaining,s.speed,s.devices,c.digest credential from active_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.used<s.quota order by s.uid`, paused, group),
 			"samples": r.list("select id::text batch,uid,mib,happened from samples where node=$1 order by id limit 1", id)}
 	default:
 		valid(false)

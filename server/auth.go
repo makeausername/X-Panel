@@ -76,12 +76,16 @@ func (r *request) command() M {
 		r.login(uid)
 		return M{"secret": backup}
 	case "code":
-		allowed(r.area == "user" && (f.Purpose == "register" || f.Purpose == "reset"))
+		allowed(r.area == "user" && (f.Purpose == "register" || f.Purpose == "reset" || f.Purpose == "changeEmail" && r.me.ID > 0))
 		addr := email(f.Email)
 		code := random(5)
 		r.exec("select pg_advisory_xact_lock(10522)")
-		r.exec("delete from mailbox where email=$1 and purpose=$2", addr, f.Purpose)
-		r.exec("insert into mailbox(email,purpose,digest,expires) values($1,$2,$3,now()+interval '10 minutes')", addr, f.Purpose, hash(code))
+		purpose := f.Purpose
+		if purpose == "changeEmail" {
+			purpose = fmt.Sprintf("changeEmail/%d", r.me.ID)
+		}
+		r.exec("delete from mailbox where email=$1 and purpose=$2", addr, purpose)
+		r.exec("insert into mailbox(email,purpose,digest,expires) values($1,$2,$3,now()+interval '10 minutes')", addr, purpose, hash(code))
 		// Local-only mailbox. Never return reset credentials to an unauthenticated browser.
 		check(os.MkdirAll(".local", 0700))
 		check(os.WriteFile(os.Getenv("XP_INBOX"), []byte(addr+" "+f.Purpose+" "+code+"\n"), 0600))
@@ -99,10 +103,12 @@ func (r *request) command() M {
 			return nil
 		}
 		allowed(r.count("select count(*) from settings where registration and exists(select 1 from accounts where role='owner')") == 1)
+		require(r.count("select count(*) from settings where not signup_invite or exists(select 1 from accounts where id=$1 and role='user' and not suspended)", f.UID) == 1, 403, "inviteRequired")
 		var policy string
 		check(r.row("select policy || policy_en from settings").Scan(&policy))
 		valid(policy == "" || f.Accepted)
 		uid := r.count(`insert into accounts(email,pass_hash,role,lang,invited_by) values($1,$2,'user',$3,(select id from accounts where role='user' and id=$4)) returning id`, addr, pass, language(f.Lang), f.UID)
+		r.exec("update accounts set segment=(select signup_group from settings) where id=$1", uid)
 		if f.Accepted {
 			r.exec("update accounts set policy_accepted=now(),policy_version=$1 where id=$2", hash(policy), uid)
 		}
@@ -130,6 +136,22 @@ func (r *request) command() M {
 	require(r.me.ID > 0, 401, "login")
 	uid := r.me.ID
 	switch r.action {
+	case "changeEmail", "changePassword":
+		r.reauth()
+		if r.action == "changeEmail" {
+			allowed(r.area == "user")
+			addr := email(f.Email)
+			require(r.exec("delete from mailbox where email=$1 and purpose=$3 and digest=$2 and expires>now()", addr, hash(f.Code), fmt.Sprintf("changeEmail/%d", uid)) == 1, 403, "otp")
+			r.exec("update accounts set email=$1 where id=$2", addr, uid)
+		} else {
+			valid(len(f.NewPassword) >= 10 && len(f.NewPassword) <= 256 && f.NewPassword != f.Password)
+			r.exec("update accounts set pass_hash=$1 where id=$2", password(f.NewPassword, random(16)), uid)
+		}
+		r.exec("delete from sessions where uid=$1", uid)
+		r.event(uid, r.action, "")
+		r.login(uid)
+	case "markRead":
+		r.exec("update accounts set read_until=coalesce((select max(id) from events where uid=$1),0) where id=$1", uid)
 	case "preferences":
 		_, err := time.LoadLocation(f.Zone)
 		valid(err == nil && f.Zone != "")

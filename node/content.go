@@ -1,0 +1,115 @@
+package main
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"xpanel.local/shared/agent"
+)
+
+func queued(dir string) []string {
+	paths, _ := filepath.Glob(filepath.Join(dir, "local-*.ack"))
+	return paths
+}
+func flushTransfers(dir, key string) {
+	for i, file := range queued(dir) {
+		if i >= 32 {
+			return
+		}
+		batch := strings.TrimSuffix(filepath.Base(file), ".ack")
+		cfg, err := agent.Post("complete", key, agent.Report{Sample: agent.Sample{Batch: batch}})
+		if err != nil || cfg.Ack != batch {
+			return
+		}
+		if err = os.Remove(file); err != nil {
+			log.Print("pending receipt cleanup failed")
+			return
+		}
+	}
+}
+
+// Serve a bounded, locally generated test object. No target address or remote
+// input is accepted. A disconnected client is never charged a partial object.
+func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *snapshot) {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		if origin != os.Getenv("XP_ORIGIN") {
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization,X-Device")
+		w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(204)
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	device, err := strconv.ParseInt(r.Header.Get("X-Device"), 10, 64)
+	if !ok || len(token) != 64 || r.Method != "POST" || err != nil || device <= 0 {
+		w.WriteHeader(403)
+		return
+	}
+	if s.Maintenance || time.Since(s.Seen) > 5*time.Minute || len(queued(dir)) >= 100 {
+		w.WriteHeader(503)
+		return
+	}
+	digest := sha256.Sum256([]byte(token))
+	found := false
+	for _, u := range s.Users {
+		if u.Credential != nil && u.Remaining > 0 && u.Ends.After(time.Now()) && subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(*u.Credential)) == 1 {
+			found = true
+			break
+		}
+	}
+	if !found {
+		w.WriteHeader(403)
+		return
+	}
+	cfg, err := agent.Post("claim", key, agent.Report{Device: device, Token: token})
+	if err != nil || cfg.Speed < 1 || !strings.HasPrefix(cfg.Batch, "local-") || len(cfg.Batch) != 38 {
+		w.WriteHeader(409)
+		return
+	}
+	if _, err = hex.DecodeString(cfg.Batch[6:]); err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	// Pre-allocate the receipt before writing the body. Atomic rename makes
+	// completed receipts visible to the independently retrying reporter.
+	temp := filepath.Join(dir, cfg.Batch+".partial")
+	if err = os.WriteFile(temp, []byte(cfg.Batch), 0600); err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	defer os.Remove(temp)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", "1048576")
+	buf := make([]byte, 32768)
+	start := time.Now()
+	for i := 1; i <= 32; i++ {
+		due := start.Add(time.Duration(int64(i*len(buf)*8) * 1000 / cfg.Speed))
+		if d := time.Until(due); d > 0 {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(d):
+			}
+		}
+		if n, err := w.Write(buf); err != nil || n != len(buf) {
+			return
+		}
+	}
+	if err = os.Rename(temp, filepath.Join(dir, cfg.Batch+".ack")); err != nil {
+		log.Print("receipt promotion failed")
+		return
+	}
+}

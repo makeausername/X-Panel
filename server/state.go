@@ -25,7 +25,7 @@ func (r *request) snapshot() M {
 	d["articles"] = r.list("select * from articles where active or $1 order by id desc limit 100", admin && r.can("support ops"))
 	r.extendedState(d, admin)
 	if !admin || r.can("support") {
-		d["tickets"] = r.list(`select t.*, (select json_agg(x order by x.id) from (select r.id,r.body,r.attachment,r.internal,r.created,a.role from replies r join accounts a on a.id=r.uid where r.ticket=t.id and ($1 or not internal) order by r.id desc limit 100) x) as replies from tickets t where $1 or uid=$2 order by updated desc limit 100`, admin, uid)
+		d["tickets"] = r.list(`select t.id,t.uid,t.updated,t.status,t.subject,case when $1 then t.assignee end as assignee, (select json_agg(x order by x.id) from (select r.id,r.body,r.attachment,r.internal,r.created,a.role from replies r join accounts a on a.id=r.uid where r.ticket=t.id and ($1 or not internal) order by r.id desc limit 100) x) as replies from tickets t where $1 or uid=$2 order by updated desc limit 100`, admin, uid)
 	}
 	if !admin || r.can("finance support audit") {
 		d["orders"] = r.list("select id,kind,uid,snapshot,amount,currency,status,created,paid_at,coupon from orders where $1 or uid=$2 order by id desc limit 200", admin, uid)

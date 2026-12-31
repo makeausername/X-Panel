@@ -17,6 +17,8 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
+	Port, Latency, Memory, Backlog, Device int64
+	Build, Token                           string
 	Sample
 	Revision           int64
 	Running, Reachable bool
@@ -27,6 +29,8 @@ type User struct {
 	Credential                     *string
 }
 type Config struct {
+	Batch       string
+	Speed       int64
 	Revision    int64
 	Maintenance bool
 	Ack         string

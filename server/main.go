@@ -53,6 +53,9 @@ type request struct {
 	session             string
 }
 type fields struct {
+	Port, Latency, Memory, Backlog int64
+	Build                          string
+
 	Days                                                                                                                                                     int
 	Rank, Stock, PerUser, Rate, Cost, Capacity, Threshold, Reward, Bonus, Device                                                                             int64
 	Segment, Category, CategoryEn, Region, Carrier, Platform, Version, Checksum, IDs, Icon, Headline, HeadlineEn, Channel, NewPassword, Reference, Signature string
@@ -105,6 +108,9 @@ func (r *request) list(query string, args ...any) json.RawMessage {
 	return b
 }
 func (r *request) event(uid int64, kind, message string) {
+	if kind != "login" {
+		r.enqueue(uid, kind, message)
+	}
 	check(r.q.AccountNotice(r.ctx, store.AccountNoticeParams{Uid: uid, Kind: kind, Message: message}))
 }
 func random(n int) string {
@@ -223,7 +229,7 @@ func (a *app) router() http.Handler {
 		c.Header("Cache-Control", "no-store")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "no-referrer")
-		c.Header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		c.Header("Content-Security-Policy", "default-src 'self'; connect-src 'self' http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		if c.Request.Method == "POST" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			lock.Lock()
 			if time.Now().After(window) {
@@ -306,6 +312,7 @@ func main() {
 	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
 	check(err)
 	go a.upkeep(ctx)
+	go a.jobs(ctx)
 	addr := strings.TrimPrefix(a.origin, "http://")
 	if os.Getenv("XP_CONTAINER") == "1" {
 		addr = ":4290"

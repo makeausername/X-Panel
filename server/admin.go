@@ -17,6 +17,10 @@ var color = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 func (r *request) adminCommand() M {
 	f := r.in
 	switch r.action {
+	case "metadata", "cloneNode", "renewNode":
+		return r.manageNode()
+	case "catalog", "batch", "issue", "voidCard", "declineRefund":
+		return r.tradeAdmin()
 	case "verifyGrant":
 		allowed(r.can(""))
 		r.reauth()
@@ -139,6 +143,7 @@ func (r *request) adminCommand() M {
 			valid(safeCode.MatchString(f.Group))
 			valid(r.exec("update nodes set group_name=$1,revision=revision+1 where id=$2 and not revoked", f.Group, f.ID) == 1)
 		case "revoke":
+			require(r.count("select count(*) from transfers where node=$1 and completed is null and expires>now()", f.ID) == 0, 409, "conflict")
 			r.reauth()
 			require(r.count("select count(*) from samples where node=$1", f.ID) == 0, 409, "conflict")
 			valid(r.exec("update nodes set revoked=true where id=$1 and name<>'Local 01' and not revoked", f.ID) == 1)
@@ -149,7 +154,7 @@ func (r *request) adminCommand() M {
 		valid(f.Amount > 0 && f.Amount < 1000000)
 		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join active_service s using(group_name) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.used<s.quota and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
 	default:
-		allowed(false)
+		return r.operate()
 	}
 	return nil
 }

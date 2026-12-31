@@ -13,10 +13,21 @@ func nextMonth(start time.Time, months, anchor int) time.Time {
 }
 func (r *request) userCommand() M {
 	f, u := r.in, r.me.ID
-	if r.action != "cancel" && r.action != "remove" {
+	if r.action != "cancel" && r.action != "remove" && r.action != "requestRefund" && r.action != "appeal" {
 		allowed(!r.me.Suspended)
 	}
 	switch r.action {
+	case "appeal":
+		valid(len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) <= 1000)
+		require(r.exec("update incidents set appeal=$1,status='appealed',updated=now() where id=$2 and uid=$3 and status in ('open','restricted')", f.Note, f.ID, u) == 1, 409, "changed")
+	case "profile":
+		return r.profile()
+	case "redeem", "checkin", "topup":
+		return r.wallet()
+	case "requestRefund":
+		valid(len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) < 600)
+		r.count("select id from orders where id=$1 and uid=$2 and status in ('paid','processing') for update", f.ID, u)
+		require(r.exec("insert into refund_cases(oid,uid,reason) values($1,$2,$3) on conflict do nothing", f.ID, u, f.Note) == 1, 409, "alreadyUsed")
 	case "order":
 		r.count("select id from accounts where id=$1 for update", u)
 		valid(len(f.Key) >= 12 && len(f.Key) <= 80)
@@ -31,11 +42,16 @@ func (r *request) userCommand() M {
 		}
 		p, err := r.q.ActivePlan(r.ctx, f.ID)
 		check(err)
+		r.reserve(p)
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
-		require(r.count("select count(*) from nodes where group_name=$1 and enrolled and not revoked and not maintenance and running and heartbeat>now()-interval '45 seconds'", p.GroupName) > 0, 409, "offline")
+		require(r.count("select count(*) from nodes where group_name=$1 and enrolled and not revoked and not maintenance and running and (retired_at is null or retired_at>now()) and heartbeat>now()-interval '45 seconds'", p.GroupName) > 0, 409, "offline")
 		kind, amount, parent, cycle := r.quote(p)
 		coupon := strings.ToUpper(strings.TrimSpace(f.Coupon))
+		if p.Trial {
+			valid(coupon == "" && kind == "subscription")
+			amount = 0
+		}
 		if coupon != "" {
 			var pct int64
 			err = r.row("update coupons set remaining=remaining-1 where active and code=$1 and remaining>0 and expires>now() and (not renewal or ($2::text='subscription' and exists(select 1 from active_service where uid=$3 and plan=$4))) returning discount", coupon, kind, u, f.ID).Scan(&pct)
@@ -43,7 +59,7 @@ func (r *request) userCommand() M {
 				panic(failure{409, "coupon"})
 			}
 			check(err)
-			amount = discount(p.Price, pct)
+			amount = discount(amount, pct)
 		}
 		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon,kind,parent,cycle)
  select $1,$2,id,to_jsonb(p),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle)
@@ -51,7 +67,9 @@ func (r *request) userCommand() M {
 	case "cancel":
 		require(r.exec("update orders set status='closed' where uid=$1 and id=$2 and status='pending'", u, f.ID) == 1, 409, "conflict")
 		r.exec("update coupons set remaining=remaining+1 where code=(select coupon from orders where id=$1)", f.ID)
-	case "pay", "balance":
+	case "pay", "intent", "confirm":
+		return r.checkout()
+	case "balance":
 		return r.settle(false)
 	case "device":
 		valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
@@ -76,7 +94,7 @@ func (r *request) ledger(uid, oid int64, kind string, amount int64, currency, no
 	r.exec("insert into ledger(uid,oid,kind,amount,currency,note) values($1,nullif($2,0),$3,$4,$5,$6)", uid, oid, kind, amount, currency, note)
 }
 func (r *request) balance(uid int64, currency string) int64 {
-	return r.count("select coalesce(sum(amount),0) from ledger where uid=$1 and currency=$2 and kind in ('balance','credit','return','reward','revoke')", uid, currency)
+	return r.count("select coalesce(sum(amount),0) from ledger where uid=$1 and currency=$2 and kind in ('balance','credit','return','reward','revoke','redeem','checkin','topup')", uid, currency)
 }
 
 // Local sandbox confirmations are computed from the locked order. They cannot
@@ -127,7 +145,7 @@ func (r *request) settle(retry bool) M {
 		r.exec("insert into periods(oid,uid,starts,ends,anchor_day) values($1,$2,$3,$4,$5)", f.ID, uid, start, end, anchor)
 	}
 	r.exec("update orders set status='paid' where id=$1", f.ID)
-	r.exec(`insert into ledger(uid,oid,kind,amount,currency) select invited_by,$1,'reward',$2,$3 from accounts where id=$4 and invited_by is not null and $2::bigint>0`, f.ID, amount/20, currency, uid)
+	r.exec(`insert into ledger(uid,oid,kind,amount,currency) select invited_by,$1,'reward',$2,$3 from accounts where id=$4 and invited_by is not null and $2::bigint>0`, f.ID, amount*r.count("select reward from settings")/100, currency, uid)
 	r.event(uid, "paid", fmt.Sprint(f.ID))
 	return M{"status": "paid"}
 }
@@ -161,5 +179,6 @@ func (r *request) refund() {
 	} else if err != sql.ErrNoRows {
 		check(err)
 	}
+	r.exec("update refund_cases set status='refunded',decision=$2,resolved=now() where oid=$1", f.ID, f.Note)
 	r.event(uid, "refunded", fmt.Sprint(f.ID))
 }

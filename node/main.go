@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -39,7 +41,10 @@ func save(path string, s any) error {
 }
 func syncOnce(path, key string) error {
 	s := current.Load()
-	cfg, err := agent.Post("node", key, agent.Report{Sample: s.Pending, Revision: s.Revision, Running: true})
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	port, _ := strconv.Atoi(os.Getenv("XP_PORT"))
+	cfg, err := agent.Post("node", key, agent.Report{Build: "0.2.0", Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
@@ -102,6 +107,10 @@ func main() {
 	}
 	srv := http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
+		if r.URL.Path == "/content" {
+			serveContent(w, r, dir, key, s)
+			return
+		}
 		if r.URL.Path != "/health" && r.URL.Path != "/check" {
 			w.WriteHeader(404)
 			return
@@ -137,6 +146,7 @@ func main() {
 	})}
 	go func() { log.Fatal(srv.Serve(socket)) }()
 	for {
+		flushTransfers(dir, key)
 		if err := syncOnce(path, key); err != nil {
 			log.Print("sync: ", err)
 		}
