@@ -46,6 +46,8 @@ tables.push(
   "outbox",
   "assets",
 );
+const v2 = [...tables];
+tables.push("storefront");
 const validName = /^xp-[0-9]{13}\.xpb$/;
 const name = command === "save" ? "xp-" + Date.now() + ".xpb" : process.argv[3];
 if (
@@ -80,8 +82,13 @@ async function snapshot() {
     const modern = (
       await c.query("select to_regclass('public.tasks') is not null as ready")
     ).rows[0].ready;
-    const data = { version: modern ? 2 : 1, tables: {} };
-    for (const n of modern ? tables : legacy) {
+    const live = (
+      await c.query(
+        "select to_regclass('public.storefront') is not null as ready",
+      )
+    ).rows[0].ready;
+    const data = { version: live ? 3 : modern ? 2 : 1, tables: {} };
+    for (const n of live ? tables : modern ? v2 : legacy) {
       const r = await c.query(
         "SELECT row_to_json(t)::text AS item FROM " + n + " t",
       );
@@ -110,9 +117,10 @@ async function verify() {
   const data = JSON.parse(
     Buffer.concat([cipher.update(b.subarray(28)), cipher.final()]).toString(),
   );
-  const included = data.version === 1 ? legacy : tables;
+  const included =
+    data.version === 1 ? legacy : data.version === 2 ? v2 : tables;
   if (
-    ![1, 2].includes(data.version) ||
+    ![1, 2, 3].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -136,10 +144,11 @@ async function verify() {
       "003_operations",
       "004_local",
       "005_metering",
+      "006_storefront",
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
-    if (data.version === 2) await c.query("DELETE FROM tasks");
+    if (data.version >= 2) await c.query("DELETE FROM tasks");
     for (const n of included) {
       const rows = data.tables[n];
       const columns = rows.length
@@ -165,7 +174,8 @@ async function verify() {
       if (
         rows.length &&
         Object.hasOwn(JSON.parse(rows[0]), "id") &&
-        n !== "settings"
+        n !== "settings" &&
+        n !== "storefront"
       )
         await c.query(
           "select setval(pg_get_serial_sequence('" +
@@ -174,7 +184,13 @@ async function verify() {
             n,
         );
     }
-    for (const n of ["ledger", "orders", "periods", "usage_batches"]) {
+    for (const n of [
+      "ledger",
+      "orders",
+      "periods",
+      "usage_batches",
+      ...(data.version === 3 ? ["storefront"] : []),
+    ]) {
       const result = await c.query(
         "SELECT row_to_json(t)::text AS item FROM (SELECT " +
           (data.version === 1 && n === "usage_batches"

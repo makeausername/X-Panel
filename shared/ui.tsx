@@ -15,7 +15,12 @@ import { X, Copy, Check } from "lucide-react";
 import type { Body, Field, Command, Result, State } from "./model";
 export const area = location.pathname.startsWith("/admin") ? "admin" : "user";
 const langKey = "xp-lang-" + area;
+const requested = new URLSearchParams(location.search).get("lang");
 const initial =
+  (!location.pathname.startsWith("/admin") &&
+  (requested === "zh-CN" || requested === "en-US")
+    ? requested
+    : null) ??
   localStorage.getItem(langKey) ??
   (navigator.language.startsWith("zh") ? "zh-CN" : "en-US");
 i18n.init({

@@ -270,6 +270,8 @@ const member = await admin("staff", {
 });
 await staff("login", { ...staffInfo, code: otp(member.secret) });
 assert.equal((await staff()).ledger, undefined);
+await staff("saveSite", {}, 403);
+await staff("publishSite", {}, 403);
 await staff("credit", { id: uid, amount: 500 }, 403);
 const employee = (await admin()).staff.find((x) => x.email === staffInfo.email);
 await admin("disableStaff", {

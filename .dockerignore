@@ -6,6 +6,9 @@
 !tsconfig.json
 !admin/**
 !frontend/**
+!landing/**
+landing/.astro/**
+landing/node_modules/**
 !shared/**
 !go.mod
 !go.sum

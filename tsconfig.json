@@ -12,5 +12,5 @@
     "esModuleInterop": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["frontend", "admin", "shared", "vite.config.ts"]
+  "include": ["landing/src","frontend", "admin", "shared", "vite.config.ts"]
 }

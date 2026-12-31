@@ -40,6 +40,8 @@ try {
 }
 for (const file of [
   "dist/index.html",
+  "dist/site/index.html",
+  "server/migrations/006_storefront.sql",
   "dist/admin/index.html",
   "package-lock.json",
   "go.sum",

@@ -1,14 +1,22 @@
 openapi: 3.0.3
 info:
   title: X-Panel isolated local API
-  version: 0.2.0
+  version: 0.3.0
 paths:
+  /api/public/site:
+    get:
+      summary: Published local storefront, public products, downloads, knowledge and optional aggregate health
+      responses:
+        '200': {description: Anonymous display model in both languages. No account or draft fields.}
+        '404': {description: Storefront disabled}
+        '503': {description: View unavailable}
   /api/{area}/state:
     parameters:
       - $ref: '#/components/parameters/Area'
     get:
       summary: Scoped snapshot. Anonymous requests receive storefront and setup status only.
       parameters:
+        - {name: studio, in: query, description: Owner editor snapshot only, schema: {type: integer, enum: [1]}}
         - {name: q, in: query, schema: {type: string, maxLength: 200}}
         - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000}}
       responses:

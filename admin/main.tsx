@@ -6,6 +6,7 @@ import {
   Directory,
   Jobs,
 } from "./operations";
+import { Studio } from "./Studio";
 import { Library, Branding } from "./brand";
 import { IdentityTools, Refunds, Incidents } from "../shared/operations";
 import {
@@ -90,6 +91,7 @@ function nav(s: State): NavItem[] {
   if (s.incidents) entries.push(["reviews", ShieldAlert]);
   if (s.agents || s.me?.[0].role === "ops")
     entries.push(["library", BookMarked]);
+  if (s.system) entries.push(["studio", Palette]);
   if (s.system) entries.push(["branding", SwatchBook], ["tasks", ListChecks]);
   return [...entries, ["account", ShieldCheck]];
 }
@@ -143,6 +145,8 @@ function Admin(props: PageProps) {
       return <Incidents {...props} />;
     case "library":
       return <Library {...props} />;
+    case "studio":
+      return <Studio {...props} />;
     case "branding":
       return <Branding {...props} />;
     case "tasks":
@@ -819,7 +823,7 @@ function Admin(props: PageProps) {
               </Button>
             }
           >
-            <h3>X-Panel 0.2.0</h3>
+            <h3>X-Panel 0.3.0</h3>
             <p>{t("localSupport")}</p>
             <Badge
               label={
@@ -902,7 +906,7 @@ function Admin(props: PageProps) {
               onClick={() =>
                 download("diagnostics", {
                   time: s.time,
-                  version: "0.2.0",
+                  version: "0.3.0",
                   system: s.system,
                   tasks: s.tasks?.map(({ name, status, runs, failures }) => ({
                     name,

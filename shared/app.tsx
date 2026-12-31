@@ -27,6 +27,7 @@ import {
   Button,
   Fields,
   Secret,
+  money,
   Modal,
   call,
   lang,
@@ -113,7 +114,15 @@ function Globe() {
 }
 
 function Welcome({ s, reload }: { s: State; reload: () => void }) {
-  const [mode, change] = useState(s.setup && isAdmin ? "prepare" : "login"),
+  const [mode, change] = useState(
+      s.setup && isAdmin
+        ? "prepare"
+        : !isAdmin &&
+            location.pathname === "/register" &&
+            s.settings[0].registration
+          ? "register"
+          : "login",
+    ),
     [secret, setSecret] = useState(""),
     [error, setError] = useState(""),
     [msg, setMsg] = useState(""),
@@ -195,7 +204,7 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
           <p>{t(isAdmin ? "adminIntro" : "intro")}</p>
         </div>
         <Globe />
-        <small>{t("local")} · 0.2</small>
+        <small>{t("local")} · 0.3</small>
       </section>
       <section className="signin">
         <div className="loginbox">
@@ -262,8 +271,8 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
               )}
             </>
           )}
-          <a className="other" href={isAdmin ? "/" : "/admin"}>
-            {t(isAdmin ? "portalEntry" : "admin")} <ChevronRight />
+          <a className="other" href={isAdmin ? "/dashboard" : "/"}>
+            {t(isAdmin ? "portalEntry" : "viewSite")} <ChevronRight />
           </a>
         </div>
       </section>
@@ -310,7 +319,38 @@ export function mount(
       localStorage.setItem("xp-dark", dark ? "1" : "0");
     }, [dark]);
     useEffect(() => {
-      if (me) void setLang(me.lang);
+      if (me) {
+        void setLang(me.lang);
+        if (!isAdmin && location.pathname !== "/dashboard") {
+          const p = new URLSearchParams(location.search);
+          const id = Number(p.get("plan")),
+            rev = Number(p.get("rev"));
+          history.replaceState(null, "", "/dashboard" + location.hash);
+          if (Number.isSafeInteger(id) && id > 0) {
+            const item = s?.plans.find((x) => x.id === id && !x.addon);
+            go("shop");
+            if (!item || rev !== item.revision) {
+              notify(t("changed"));
+              ask(undefined);
+              return;
+            }
+            ask({
+              title: "buy",
+              action: "order",
+              hint:
+                bilingual(item.name, item.en) +
+                " · " +
+                (item.trial ? t("trial") : money(item.price, item.currency)) +
+                "\n" +
+                t("quote"),
+              fields: item.trial ? [] : [["coupon", "coupon"]],
+              data: { id, revision: rev, key: crypto.randomUUID() },
+              after: () => go("orders"),
+            });
+            return;
+          }
+        }
+      }
       ask(undefined);
     }, [me?.id]);
     const announcement = brand ? bilingual(brand.notice, brand.notice_en) : "";
@@ -416,7 +456,9 @@ export function mount(
           />
         )}
         <aside className={open ? "opened" : ""}>
-          <Brand name={brand!.name} icon={brand!.branding.icon} />
+          <a href="/" aria-label={t("viewSite")}>
+            <Brand name={brand!.name} icon={brand!.branding.icon} />
+          </a>
           <input
             className="menuSearch"
             type="search"
@@ -449,6 +491,7 @@ export function mount(
                     preferencesGroup: [
                       "site",
                       "branding",
+                      "studio",
                       "tasks",
                       "team",
                       "system",

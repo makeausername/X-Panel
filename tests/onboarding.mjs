@@ -56,7 +56,10 @@ try {
     viewport: { width: 360, height: 800 },
   });
   p.setDefaultTimeout(9500);
-  await p.goto("/");
+  await p.goto("/pricing?lang=en-US");
+  await p.getByRole("link", { name: "Choose plan" }).click();
+  await p.locator("#send").waitFor();
+  await p.goto("/dashboard");
   await p.getByRole("button", { name: "Sign up" }).click();
   await fill(p, "email", "phone@example.invalid");
   await fill(p, "password", randomUUID());
@@ -77,7 +80,7 @@ try {
   await p.locator(".orderRow .primary").click();
   await submit(p);
   await p.locator(".orderRow .badge.ok").waitFor();
-  await p.goto("/#portal");
+  await p.goto("/dashboard#portal");
   await p.locator(".hero h2").waitFor();
   assert.equal(await p.locator(".hero h2").textContent(), "Voyage");
   await p.screenshot({ path: ".local/onboard.png" });

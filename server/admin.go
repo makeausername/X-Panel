@@ -17,6 +17,8 @@ var color = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 func (r *request) adminCommand() M {
 	f := r.in
 	switch r.action {
+	case "validateSite", "saveSite", "publishSite", "restoreSite":
+		return r.editSite()
 	case "metadata", "cloneNode", "renewNode":
 		return r.manageNode()
 	case "catalog", "batch", "issue", "voidCard", "declineRefund":

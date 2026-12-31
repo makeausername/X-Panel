@@ -3,6 +3,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html tsconfig.json vite.config.ts ./
+COPY landing landing
 COPY frontend frontend
 COPY shared shared
 COPY admin admin

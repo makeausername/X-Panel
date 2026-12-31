@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "target": "/pricing",
+  "theme": "aurora",
+  "enabled": true,
+  "name": "",
+  "logo": "",
+  "cover": "",
+  "share": "",
+  "color": "",
+  "domain": "",
+  "portal": "",
+  "email": "",
+  "telegram": "",
+  "chat": "",
+  "map": true,
+  "featured": 0,
+  "order": [],
+  "layout": [
+    "hero",
+    "notice",
+    "benefits",
+    "coverage",
+    "plans",
+    "guide",
+    "downloads",
+    "status",
+    "faq"
+  ],
+  "hidden": [],
+  "copy": {
+    "headline": {
+      "zh": "连接世界，自在随行",
+      "en": "Stay connected, wherever you go."
+    },
+    "intro": {
+      "zh": "从家中的电脑到旅途中的手机，在一个账户中管理你的网络服务。",
+      "en": "Manage your network service from one account, on your laptop at home or your phone on the road."
+    },
+    "cta": {
+      "zh": "查看套餐",
+      "en": "Explore plans"
+    },
+    "benefits": {
+      "zh": "为每一天的连接而设计",
+      "en": "Built for everyday use"
+    },
+    "plans": {
+      "zh": "选择适合你的套餐",
+      "en": "Find your plan"
+    },
+    "coverage": {
+      "zh": "服务覆盖区域",
+      "en": "Service regions"
+    },
+    "guide": {
+      "zh": "三步开始使用",
+      "en": "Get started in three steps"
+    },
+    "downloads": {
+      "zh": "在你的设备上使用",
+      "en": "Set up your device"
+    },
+    "faq": {
+      "zh": "常见问题",
+      "en": "Frequently asked questions"
+    },
+    "status": {
+      "zh": "服务状态",
+      "en": "Service status"
+    },
+    "notice": {
+      "zh": "站点公告",
+      "en": "Announcements"
+    },
+    "title": {
+      "zh": "",
+      "en": ""
+    },
+    "description": {
+      "zh": "",
+      "en": ""
+    },
+    "footer": {
+      "zh": "",
+      "en": ""
+    },
+    "privacy": {
+      "zh": "",
+      "en": ""
+    },
+    "terms": {
+      "zh": "",
+      "en": ""
+    },
+    "recommend": {
+      "zh": "推荐",
+      "en": "Recommended"
+    }
+  },
+  "features": [
+    {
+      "title": {
+        "zh": "多设备管理",
+        "en": "Your devices"
+      },
+      "text": {
+        "zh": "在用户中心添加和移除常用设备。",
+        "en": "Add and remove devices in the dashboard."
+      }
+    },
+    {
+      "title": {
+        "zh": "用量清晰",
+        "en": "Usage at a glance"
+      },
+      "text": {
+        "zh": "随时查看剩余额度、账期和详细使用记录。",
+        "en": "See your remaining data, billing cycle and usage history."
+      }
+    },
+    {
+      "title": {
+        "zh": "随时求助",
+        "en": "Help when you need it"
+      },
+      "text": {
+        "zh": "在帮助中心查找教程，或通过工单联系我们。",
+        "en": "Browse setup guides or open a ticket for personal support."
+      }
+    }
+  ],
+  "questions": [
+    {
+      "title": {
+        "zh": "如何开始使用？",
+        "en": "How do I get started?"
+      },
+      "text": {
+        "zh": "选择套餐，注册或登录后确认订单。开通后请按用户中心的引导添加设备。",
+        "en": "Pick a plan, sign in or create an account and confirm the order. Add a device in your dashboard after activation."
+      }
+    },
+    {
+      "title": {
+        "zh": "在哪里查看服务到期时间？",
+        "en": "When does my service expire?"
+      },
+      "text": {
+        "zh": "打开用户中心，在「我的服务」中查看到期日和剩余额度。",
+        "en": "Your dashboard shows the expiry date and remaining allowance."
+      }
+    },
+    {
+      "title": {
+        "zh": "如何获得帮助？",
+        "en": "How can I get help?"
+      },
+      "text": {
+        "zh": "查看帮助中心，或登录用户中心提交工单。",
+        "en": "Read the help center or sign in to submit a support ticket."
+      }
+    }
+  ],
+  "custom": []
+}

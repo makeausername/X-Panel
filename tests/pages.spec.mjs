@@ -21,7 +21,7 @@ for (const scope of ["user", "admin"]) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const admin = scope === "admin";
-    const url = admin ? "/admin" : "/";
+    const url = admin ? "/admin" : "/dashboard";
     const account = admin ? owner : login;
     await page.goto(url);
     await expect(page.locator("form")).toBeVisible();
@@ -59,7 +59,7 @@ for (const scope of ["user", "admin"]) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
     const size = await page.locator("nav button").count();
-    expect(size).toBeGreaterThanOrEqual(admin ? 23 : 12);
+    expect(size).toBeGreaterThanOrEqual(admin ? 24 : 12);
     for (const language of ["zh-CN", "en-US"]) {
       if ((await page.locator("html").getAttribute("lang")) !== language) {
         await page.locator(".tools button").first().click();

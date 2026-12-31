@@ -16,6 +16,7 @@ test-results/
 playwright-report/
 .playwright-cli/
 .vite/
+.astro/
 .agent-temp/
 .DS_Store
 Thumbs.db

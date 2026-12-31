@@ -8,8 +8,15 @@ for (const k of Object.keys(en)) {
   assert.ok(zh[k] && en[k]);
   assert.ok(!/[\u4e00-\u9fff]/.test(en[k]), k);
 }
+const zhSite = load("site/zh-CN"),
+  enSite = load("site/en-US");
+assert.deepEqual(Object.keys(zhSite).sort(), Object.keys(enSite).sort());
+for (const [k, v] of Object.entries(zhSite))
+  assert.ok(v && enSite[k] && !/[\u4e00-\u9fff]/.test(enSite[k]), k);
+console.log(Object.keys(zhSite).length + " storefront keys matched");
 for (const path of [
   "admin/main.tsx",
+  "admin/Studio.tsx",
   "admin/operations.tsx",
   "admin/brand.tsx",
   "frontend/services.tsx",

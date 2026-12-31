@@ -56,6 +56,8 @@ type request struct {
 	session             string
 }
 type fields struct {
+	Design string
+
 	CpuMs, DiskFree int64
 	Known           map[int64]string
 
@@ -183,7 +185,11 @@ func (a *app) handle(c *gin.Context) {
 	}()
 	write := c.Request.Method == "POST"
 	if write {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 65536)
+		limit := int64(65536)
+		if r.area == "admin" && (r.action == "validateSite" || r.action == "saveSite" || r.action == "publishSite") {
+			limit = 768 << 10
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		if r.area != "" {
 			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == a.origin || c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
 		}
@@ -196,6 +202,10 @@ func (a *app) handle(c *gin.Context) {
 	r.q = store.New(tx)
 	var data M
 	if r.area == "" {
+		if !write {
+			r.publicPage()
+			return
+		}
 		data = r.syncAgent(c.Param("kind"))
 	} else {
 		valid(r.area == "admin" || r.area == "user")
@@ -204,7 +214,11 @@ func (a *app) handle(c *gin.Context) {
 			data = r.command()
 			check(r.q.WriteAudit(ctx, store.WriteAuditParams{Actor: sql.NullInt64{Int64: r.me.ID, Valid: r.me.ID != 0}, Action: r.action, Target: fmt.Sprint(r.in.ID), Trace: r.trace}))
 		} else {
-			data = r.snapshot()
+			if c.Query("studio") == "1" {
+				data = r.studio()
+			} else {
+				data = r.snapshot()
+			}
 		}
 	}
 	check(tx.Commit())
@@ -259,13 +273,19 @@ func (a *app) router() http.Handler {
 			c.Status(503)
 			return
 		}
-		c.JSON(200, M{"version": "local-0.2", "database": "ok"})
+		c.JSON(200, M{"version": "local-0.3", "database": "ok"})
 	})
 	g.GET("/api/:area/state", a.handle)
 	g.POST("/api/:area/action/:action", a.handle)
 	g.POST("/sync/v1/:kind", a.handle)
 	g.Static("/assets", "./dist/assets")
-	g.GET("/", func(c *gin.Context) { c.File("./dist/index.html") })
+	for _, p := range append([]string{"/api/public/site", "/site-icon", "/site-share", "/sitemap.xml", "/robots.txt"}, paths...) {
+		g.GET(p, a.handle)
+	}
+	g.Static("/_astro", "./dist/site/_astro")
+	for _, p := range []string{"/login", "/register", "/dashboard"} {
+		g.GET(p, func(c *gin.Context) { c.File("./dist/index.html") })
+	}
 	g.GET("/admin", func(c *gin.Context) { c.File("./dist/admin/index.html") })
 	return g
 }
@@ -314,7 +334,7 @@ func main() {
 	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
 		log.Fatal("invalid local configuration")
 	}
-	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema); err != nil {
+	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema); err != nil {
 		log.Fatal("migration failed ", err)
 	}
 	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
