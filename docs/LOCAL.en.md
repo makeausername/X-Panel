@@ -6,6 +6,8 @@ Use fictitious accounts and local data only. This build stores business records 
 
 See [engineering checks and isolation](ENGINEERING.md) for the private develop branch. CI never deploys to a server.
 
+For isolated Linux installation and single or split domains, see the [staging guide](STAGING.en.md).
+
 ## Start the workspace
 
 Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.12. From the repository root, run the commands below once. Skip this section if the instance is already running.

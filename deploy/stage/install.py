@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
@@ -158,7 +159,11 @@ def check_ports(bind):
     for port in (80, 443):
         with socket.socket() as s:
             try:
+                # Allow a stopped gateway's TIME_WAIT connections, never a live listener.
+                # SO_REUSEPORT is deliberately not used.
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind((bind, port))
+                s.listen(1)
             except OSError:
                 raise Problem(
                     f"TCP {port} 被占用，请检查现有服务 / TCP {port} unavailable, check existing services"
@@ -204,6 +209,12 @@ def system_check(cfg, occupied):
     run(*DOCKER, "buildx", "version", silent=True)
     print(f"Docker {engine}, Compose {compose}")
     if not occupied:
+        # Also catch Docker hosts that implement port publishing without a userland listener.
+        exposed = run(*DOCKER, "ps", "--format", "{{.Ports}}", silent=True)
+        require(
+            not re.search(r":(80|443)->[0-9]+/tcp", exposed),
+            "其他容器已发布 80 或 443 / Another container publishes port 80 or 443",
+        )
         check_ports("0.0.0.0" if cfg["ip"] else "127.0.0.1")
     dns_check(cfg)
     if cfg["ip"]:
@@ -243,9 +254,20 @@ def initialize(home, cfg):
         os.chown(folder, uid, uid)
     for name, uid in KEYS.items():
         write_new(root / name, secrets.token_hex(32) + "\n", uid)
+    write_new(
+        root / "credentials.json",
+        json.dumps(key_hashes(root), sort_keys=True) + "\n",
+        0,
+    )
     write_new(root / "Caddyfile", caddyfile(cfg), 0, 0o644)
     write_new(root / "instance.json", json.dumps(cfg, sort_keys=True) + "\n", 0)
     root.rename(home)
+
+
+def key_hashes(root):
+    return {
+        name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in KEYS
+    }
 
 
 def verify(home, cfg):
@@ -259,7 +281,7 @@ def verify(home, cfg):
     for name, uid in DIRS.items():
         p = home / name
         require(p.is_dir() and not p.is_symlink() and p.stat().st_uid == uid, bad)
-    for name in ("instance.json", "Caddyfile"):
+    for name in ("instance.json", "credentials.json", "Caddyfile"):
         p = home / name
         require(p.is_file() and not p.is_symlink() and p.stat().st_uid == 0, bad)
     require(
@@ -280,6 +302,9 @@ def verify(home, cfg):
         value = p.read_text().strip()
         require(re.fullmatch("[a-f0-9]{64}", value) and value not in values, bad)
         values.add(value)
+    require(
+        json.loads((home / "credentials.json").read_text()) == key_hashes(home), bad
+    )
     if (home / "initialized").exists():
         require(
             (home / "postgres/PG_VERSION").is_file(),
@@ -428,7 +453,9 @@ def install(home, cfg):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="X-Panel 隔离安装 / Staging installer")
+    parser = argparse.ArgumentParser(
+        allow_abbrev=False, description="X-Panel 隔离安装 / Staging installer"
+    )
     parser.add_argument("action", choices=["check", "install", "status"])
     parser.add_argument("--instance", default="default", help="实例名 / Instance name")
     parser.add_argument("--site", required=True, help="官网域名 / Website domain")

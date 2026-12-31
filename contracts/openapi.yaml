@@ -6,14 +6,14 @@ info:
     mismatched API area returns 403. Only the configured host handles its own session.
     Writes require the matching HTTPS Origin and X-Panel header. A separate public API
     host, when set, only serves GET /api/public/site and /health. Redirects are for pages only.
-    The restricted rehearsal action list applies. Node sync stays disabled.
+    The restricted rehearsal action list applies, plus user login and logout. Node sync stays disabled.
   version: 0.3.0
 paths:
   /health:
     get:
-      summary: Readiness check. Exact Host required. HTTPS rehearsal requires native TLS and uses a separate database.
+      summary: Readiness check. Exact Host required. HTTPS rehearsal requires native TLS. Staging uses a private gateway and separate database.
       responses:
-        '200': {description: Database available. Version identifies local-0.3 or rehearsal-0.3.}
+        '200': {description: Database available. Version identifies local-0.3, rehearsal-0.3 or staging-0.3.}
         '403': {description: Host or transport mismatch}
         '503': {description: Database unavailable}
   /api/public/site:

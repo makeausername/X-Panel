@@ -258,9 +258,9 @@ func (a *app) router() http.Handler {
 				return
 			}
 		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("Referrer-Policy", "no-referrer")
 		if a.gateway != nil {
-			c.Header("Cache-Control", "no-store")
-			c.Header("Referrer-Policy", "no-referrer")
 			if !a.gateway.route(c) {
 				return
 			}
@@ -268,9 +268,7 @@ func (a *app) router() http.Handler {
 			c.AbortWithStatus(403)
 			return
 		}
-		c.Header("Cache-Control", "no-store")
 		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("Referrer-Policy", "no-referrer")
 		c.Header("Content-Security-Policy", "default-src 'self'; connect-src "+connect+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		if c.Request.Method == "POST" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			lock.Lock()

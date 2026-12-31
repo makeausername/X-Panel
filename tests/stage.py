@@ -229,6 +229,8 @@ class Lifecycle(unittest.TestCase):
                 call(admin, url + "logout", 403, {}, cookie, origin=portal)
             command("check")
             command("status")
+            # A different project may not take the current gateway ports.
+            command("check", "--instance", "ci-conflict", success=False)
             if api:
                 command("install", "--site", "changed.test", success=False)
                 key = home / "runtime/setup.txt"
@@ -236,6 +238,10 @@ class Lifecycle(unittest.TestCase):
                 try:
                     command("install", success=False)
                     self.assertFalse(key.exists())
+                    key.write_text(os.urandom(32).hex() + "\n")
+                    os.chown(key, 10001, 10001)
+                    key.chmod(0o600)
+                    command("install", success=False)
                 finally:
                     key.with_suffix(".saved").rename(key)
                 # Simulate an interrupted start with data but no running application.
