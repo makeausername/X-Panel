@@ -1,0 +1,34 @@
+# X-Panel 0.1.0 · Local quick start
+
+[中文](../README.md) · [Test evidence and gaps in Chinese](LOCAL-STATUS.md)
+
+Use fictitious accounts and local data only. This build stores business records in PostgreSQL. Payments, email delivery, licensing and usage are simulated. Keep it on loopback. It cannot deliver real network service or accept real payments.
+
+## Start the workspace
+
+Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.4. From the repository root, run the commands below once. Skip this section if the instance is already running.
+
+```powershell
+npm ci
+npm run build
+npm run local
+```
+
+The launcher builds the Go services and runs a private PostgreSQL instance on port 55830. Use the exact URLs below. Keep the launcher running. Run `node deploy/stop.mjs` from another terminal to stop the instance without losing data. Restart with `npm run local`. Rebuild after web changes.
+
+## Run your first sale
+
+1. Open [Admin](http://127.0.0.1:4280/admin). Select English if needed. Enter a test email and the setup code from `.local/work/setup.txt`. Add the displayed key to a time-based authenticator. Set a unique password of at least ten characters and enter the current six-digit code. Save the recovery code separately. Setup closes after you create the owner.
+2. Create a plan with both Chinese and English names. Keep the default group, monthly period and ordinary plan type. Prices use integer minor units, so 2500 means 25.00. Quotas use MiB. The included node is Local 01.
+3. Open the [customer portal](http://127.0.0.1:4280/) and sign up with a different test email. Request a code and read the last field of `.local/work/inbox.txt`. Only the most recent local message is kept. Use the code within ten minutes.
+4. Order the plan and simulate payment. Check the active period and remaining quota. For delayed activation, retry fulfillment in Admin without paying again.
+5. In Admin, submit a usage sample for Local 01 with the customer's numeric ID. Refresh the portal after a few seconds. Renew and check that the expiry moves forward and used traffic stays unchanged.
+6. Optionally test a support ticket, refund, brand change or signed test license import. The file `.local/work/license.txt` is bound to this instance for 30 days from initial creation.
+
+## Troubleshooting and recovery
+
+Check [panel health](http://127.0.0.1:4280/health) and the launcher if the page is unavailable. Check the clocks on both devices if a one-time code fails. Wait for the next code before trying again. Verify the plan is published, simulated payments are enabled and the node belongs to the correct group.
+
+While the workspace runs, use `node deploy/backup.mjs save`. Then use `node deploy/backup.mjs verify FILE` and `node deploy/backup.mjs restore-copy FILE`, replacing FILE with the printed filename. The latter creates a separate database and leaves the original in use. The launcher also schedules a snapshot after 24 hours of continuous operation.
+
+Keep the backup key in `.local/work/backup.key` safe and separate from the encrypted files in `.local/work/backups/`. The snapshot covers [selected application tables](../deploy/backup.mjs). It excludes sessions, temporary email codes, node queues and local secrets. Full disaster recovery, live integrations, upgrades and commercial acceptance are pending. Never publish the contents of `.local/`.
