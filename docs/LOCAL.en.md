@@ -4,6 +4,8 @@
 
 Use fictitious accounts and local data only. This build stores business records in PostgreSQL. Payments, outbound delivery and license issuance are simulated. Usage includes test samples and bounded loopback transfers. Keep it on loopback. It cannot deliver real network service or accept real payments.
 
+See [engineering checks and isolation](ENGINEERING.md) for the private develop branch. CI never deploys to a server.
+
 ## Start the workspace
 
 Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.4. From the repository root, run the commands below once. Skip this section if the instance is already running.

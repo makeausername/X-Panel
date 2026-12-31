@@ -68,4 +68,4 @@ node deploy/backup.mjs restore-copy xp-1234567890123.xpb
 | [node](node/) · [probe](probe/) | 独立进程、增量权益快照、限速传输、持久化用量队列及本机健康探测 |
 | [deploy](deploy/) · [tests](tests/) | 本机启动、维护工具、Compose 样例、接口和浏览器回归 |
 
-开发遵循 [AGENTS.md](AGENTS.md)。本地集成分支为 `develop`。参阅[复测顺序](docs/LOCAL-03.md#retest)。GitHub 私有仓库由项目所有者在本地验收后自行创建。
+开发遵循 [AGENTS.md](AGENTS.md)。私有仓库以 `develop` 集成，参阅 [B 阶段工程化与 CI](docs/ENGINEERING.md) 和 [本机复测顺序](docs/LOCAL-03.md#retest)。
