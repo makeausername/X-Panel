@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: X-Panel isolated local API
+  version: 0.1.0
+paths:
+  /api/{area}/state:
+    parameters:
+      - $ref: '#/components/parameters/Area'
+    get:
+      summary: Scoped snapshot. Anonymous requests receive storefront and setup status only.
+      responses:
+        '200': {description: Identity scoped view. Amounts in integer cents and counters in MiB.}
+        '503': {description: Database unavailable}
+  /api/{area}/action/{action}:
+    parameters:
+      - $ref: '#/components/parameters/Area'
+      - {name: action, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Local commands, same-origin session and explicit UI header. Never retry a payment with a new key.
+      parameters:
+        - {name: X-Panel, in: header, required: true, schema: {type: string, enum: [local]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {description: Committed or idempotent result}
+        '400': {description: Invalid request}
+        '401': {description: Session expired}
+        '403': {description: Missing permission or wrong scope}
+        '409': {description: State conflict}
+        '429': {description: Rate limited}
+  /sync/v1/{kind}:
+    post:
+      summary: Local node or probe, bearer per identity. Retain and retry the same batch ID until acknowledged.
+      security: [{agent: []}]
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [enroll, node, probe]}}
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {description: Acknowledgement with desired config for node only}
+        '403': {description: Revoked credential}
+        '409': {description: Conflicting batch}
+components:
+  securitySchemes:
+    agent: {type: http, scheme: bearer}
+  parameters:
+    Area: {name: area, in: path, required: true, schema: {type: string, enum: [user, admin]}}

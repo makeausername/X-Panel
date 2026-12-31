@@ -1,0 +1,11 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: server/migrations
+    queries: server/query.sql
+    gen:
+      go:
+        package: store
+        out: server/store
+        sql_package: database/sql
+        omit_unused_structs: true

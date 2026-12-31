@@ -1,0 +1,300 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"time"
+	_ "time/tzdata"
+	"xpanel.local/server/store"
+)
+
+//go:embed migrations/001_local.sql
+var schema string
+
+//go:embed migrations/002_usage.sql
+var usageSchema string
+
+type M = map[string]any
+type app struct {
+	db                          *sql.DB
+	setup, probe, agent, origin string
+}
+type request struct {
+	*app
+	ctx                 context.Context
+	tx                  *sql.Tx
+	q                   *store.Queries
+	c                   *gin.Context
+	me                  store.IdentityRow
+	area, action, trace string
+	in                  fields
+	session             string
+}
+type fields struct {
+	ID, Amount, Price, Months, Quota, Devices, Speed, Revision, UID, Remaining, Node, Mib                                                                                                                   int64
+	Email, Password, Code, Secret, Role, Name, En, Lang, Currency, Group, Key, Ref, Coupon, Text, Note, Zone, Color, Contact, Link, Guide, GuideEn, Notice, NoticeEn, Kind, Token, Batch, Happened, Purpose string
+	Enabled, Internal, Marketing, Running, Reachable                                                                                                                                                        bool
+}
+type failure struct {
+	code   int
+	reason string
+}
+
+func require(ok bool, code int, reason string) {
+	if !ok {
+		panic(failure{code, reason})
+	}
+}
+func valid(ok bool)   { require(ok, 400, "invalid") }
+func allowed(ok bool) { require(ok, 403, "forbidden") }
+
+// A failed statement aborts the entire request transaction. No response is
+// written until commit succeeds. SQL errors are never sent to the client.
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func (r *request) exec(query string, args ...any) int64 {
+	result, err := r.tx.ExecContext(r.ctx, query, args...)
+	check(err)
+	n, err := result.RowsAffected()
+	check(err)
+	return n
+}
+func (r *request) row(query string, args ...any) *sql.Row {
+	return r.tx.QueryRowContext(r.ctx, query, args...)
+}
+func (r *request) count(query string, args ...any) int64 {
+	var n int64
+	check(r.row(query, args...).Scan(&n))
+	return n
+}
+func (r *request) list(query string, args ...any) json.RawMessage {
+	var b []byte
+	check(r.row("SELECT coalesce(json_agg(t),'[]') FROM ("+query+") t", args...).Scan(&b))
+	return b
+}
+func (r *request) event(uid int64, kind, message string) {
+	check(r.q.AccountNotice(r.ctx, store.AccountNoticeParams{Uid: uid, Kind: kind, Message: message}))
+}
+func random(n int) string {
+	b := make([]byte, n)
+	_, err := rand.Read(b)
+	check(err)
+	return hex.EncodeToString(b)
+}
+func hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
+func (r *request) can(roles string) bool {
+	return r.me.Role == "owner" || strings.Contains(" "+roles+" ", " "+r.me.Role+" ")
+}
+func (r *request) identify() {
+	raw, _ := r.c.Cookie("xp_" + r.area)
+	if raw == "" {
+		return
+	}
+	u, err := r.q.Identity(r.ctx, store.IdentityParams{Digest: hash(raw), Area: r.area})
+	if errors.Is(err, sql.ErrNoRows) {
+		return
+	}
+	check(err)
+	if (u.Role == "user") != (r.area == "user") || u.Suspended && r.area == "admin" {
+		return
+	}
+	r.me = u
+}
+func (a *app) handle(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
+	defer cancel()
+	r := &request{app: a, ctx: ctx, c: c, area: c.Param("area"), action: c.Param("action"), trace: random(8)}
+	defer func() {
+		if v := recover(); v != nil {
+			status, msg := 500, "internal"
+			switch f := v.(type) {
+			case failure:
+				status, msg = f.code, f.reason
+			case error:
+				var pg *pgconn.PgError
+				if errors.Is(f, sql.ErrNoRows) {
+					status, msg = 404, "missing"
+				} else if errors.As(f, &pg) {
+					log.Print(r.trace, " db ", pg.Code, " ", pg.ConstraintName)
+					switch pg.Code {
+					case "23505", "40001", "40P01":
+						status, msg = 409, "conflict"
+					case "23514", "22003", "23503":
+						status, msg = 400, "invalid"
+					}
+				} else {
+					log.Printf("%s failed %T", r.trace, f)
+				}
+			default:
+				log.Printf("%s panic %T", r.trace, v)
+			}
+			c.JSON(status, M{"error": msg, "trace": r.trace})
+		}
+	}()
+	write := c.Request.Method == "POST"
+	if write {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 65536)
+		if r.area != "" {
+			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == a.origin || c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
+		}
+		valid(c.ShouldBindJSON(&r.in) == nil)
+	}
+	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !write})
+	check(err)
+	defer tx.Rollback()
+	r.tx = tx
+	r.q = store.New(tx)
+	var data M
+	if r.area == "" {
+		data = r.syncAgent(c.Param("kind"))
+	} else {
+		valid(r.area == "admin" || r.area == "user")
+		r.identify()
+		if write {
+			data = r.command()
+			check(r.q.WriteAudit(ctx, store.WriteAuditParams{Actor: sql.NullInt64{Int64: r.me.ID, Valid: r.me.ID != 0}, Action: r.action, Target: fmt.Sprint(r.in.ID), Trace: r.trace}))
+		} else {
+			data = r.snapshot()
+		}
+	}
+	check(tx.Commit())
+	if r.session != "" {
+		age := 86400
+		if r.session == "-" {
+			age = -1
+		}
+		http.SetCookie(c.Writer, &http.Cookie{Name: "xp_" + r.area, Value: r.session, Path: "/api/" + r.area, MaxAge: age, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	}
+	if data == nil {
+		data = M{"ok": true}
+	}
+	c.JSON(200, data)
+}
+func (a *app) router() http.Handler {
+	gin.SetMode(gin.ReleaseMode)
+	g := gin.New()
+	check(g.SetTrustedProxies(nil))
+	var lock sync.Mutex
+	var window time.Time
+	var calls int
+	g.Use(func(c *gin.Context) {
+		if "http://"+c.Request.Host != a.origin {
+			c.AbortWithStatus(403)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		if c.Request.Method == "POST" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			lock.Lock()
+			if time.Now().After(window) {
+				window = time.Now().Add(time.Minute)
+				calls = 0
+			}
+			calls++
+			n := calls
+			lock.Unlock()
+			if n > 120 {
+				c.AbortWithStatusJSON(429, M{"error": "rate"})
+				return
+			}
+		}
+		c.Next()
+	})
+	g.GET("/health", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		if a.db.PingContext(ctx) != nil {
+			c.Status(503)
+			return
+		}
+		c.JSON(200, M{"version": "local-0.1", "database": "ok"})
+	})
+	g.GET("/api/:area/state", a.handle)
+	g.POST("/api/:area/action/:action", a.handle)
+	g.POST("/sync/v1/:kind", a.handle)
+	g.Static("/assets", "./dist/assets")
+	g.GET("/", func(c *gin.Context) { c.File("./dist/index.html") })
+	g.GET("/admin", func(c *gin.Context) { c.File("./dist/admin/index.html") })
+	return g
+}
+func (a *app) upkeep(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			for _, stmt := range []string{
+				"delete from sessions where expires<=now()", "delete from mailbox where expires<=now()",
+				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon)
+  UPDATE coupons SET remaining=remaining+x.n FROM (SELECT coupon,count(*) n FROM old GROUP BY coupon) x WHERE code=x.coupon`,
+				`WITH soon AS (INSERT INTO reminders SELECT uid,oid FROM periods WHERE NOT revoked AND ends BETWEEN now() AND now()+interval '3 days' AND NOT EXISTS(SELECT 1 FROM periods p WHERE p.uid=periods.uid AND NOT p.revoked AND p.ends>periods.ends) ON CONFLICT DO NOTHING RETURNING uid,oid)
+  INSERT INTO events(uid,kind,message) SELECT uid,'expiring',oid::text FROM soon`,
+			} {
+				if _, err := a.db.ExecContext(c, stmt); err != nil {
+					log.Printf("maintenance %T", err)
+				}
+			}
+			cancel()
+		}
+	}
+}
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if os.Getenv("XP_LOCAL") != "1" {
+		log.Fatal("Local sandbox only")
+	}
+	db, err := sql.Open("pgx", os.Getenv("XP_DB"))
+	check(err)
+	defer db.Close()
+	db.SetMaxOpenConns(10)
+	a := app{db: db, agent: os.Getenv("XP_NODE"), probe: os.Getenv("XP_PROBE"), setup: os.Getenv("XP_SETUP"), origin: os.Getenv("XP_ORIGIN")}
+	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
+		log.Fatal("invalid local configuration")
+	}
+	if _, err = db.Exec(schema + "\n" + usageSchema); err != nil {
+		log.Fatal("migration failed ", err)
+	}
+	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
+	check(err)
+	go a.upkeep(ctx)
+	addr := strings.TrimPrefix(a.origin, "http://")
+	if os.Getenv("XP_CONTAINER") == "1" {
+		addr = ":4280"
+	}
+	srv := http.Server{Addr: addr, Handler: a.router(), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+	log.Print("X-Panel local ", a.origin)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
