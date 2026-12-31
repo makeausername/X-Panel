@@ -18,6 +18,7 @@
 
 | 目标目录 | 职责与技术选型 |
 | --- | --- |
+| `landing/` | Astro 构建公开页面，React 共享商家展示组件，Go 提供动态公开内容和 SEO 元数据 |
 | `frontend/` | 用户前台，优先保证手机上的购买、续费、使用引导和自助排障 |
 | `admin/` | 管理后台，按角色提供经营、财务、客服、节点和系统管理 |
 | `server/` | Go + Gin 面板 API 和后台任务。PostgreSQL + pgx + sqlc，迁移归属 `server/migrations/` |
