@@ -42,6 +42,7 @@ var meteringSchema string
 
 type M = map[string]any
 type app struct {
+	gateway                     *gateway
 	rehearsal                   bool
 	db                          *sql.DB
 	setup, probe, agent, origin string
@@ -193,8 +194,12 @@ func (a *app) handle(c *gin.Context) {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		if r.area != "" {
-			allowed(!a.rehearsal || rehearsalAction(r.area, r.action))
-			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == a.origin || !a.rehearsal && c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
+			allowed(!a.rehearsal || rehearsalAction(r.area, r.action) || (a.gateway != nil && r.area == "user" && (r.action == "login" || r.action == "logout")))
+			origin := a.origin
+			if a.gateway != nil {
+				origin = "https://" + c.Request.Host
+			}
+			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == origin || !a.rehearsal && c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
 		}
 		valid(c.ShouldBindJSON(&r.in) == nil)
 	}
@@ -248,12 +253,18 @@ func (a *app) router() http.Handler {
 		scheme, connect := "http://", "'self' http://127.0.0.1:*"
 		if a.rehearsal {
 			scheme, connect = "https://", "'self'"
-			if c.Request.TLS == nil {
+			if a.gateway == nil && c.Request.TLS == nil {
 				c.AbortWithStatus(403)
 				return
 			}
 		}
-		if scheme+c.Request.Host != a.origin {
+		if a.gateway != nil {
+			c.Header("Cache-Control", "no-store")
+			c.Header("Referrer-Policy", "no-referrer")
+			if !a.gateway.route(c) {
+				return
+			}
+		} else if scheme+c.Request.Host != a.origin {
 			c.AbortWithStatus(403)
 			return
 		}
@@ -287,6 +298,9 @@ func (a *app) router() http.Handler {
 		version := "local-0.3"
 		if a.rehearsal {
 			version = "rehearsal-0.3"
+			if a.gateway != nil {
+				version = "staging-0.3"
+			}
 		}
 		c.JSON(200, M{"version": version, "database": "ok"})
 	})
@@ -364,7 +378,7 @@ func main() {
 		log.Print("OK / 通过 ", command)
 		return
 	}
-	a := app{db: db, origin: env.origin, setup: env.setup, agent: env.node, probe: env.probe, rehearsal: env.tlsConfig != nil}
+	a := app{db: db, origin: env.origin, setup: env.setup, agent: env.node, probe: env.probe, gateway: env.gateway, rehearsal: env.tlsConfig != nil || env.gateway != nil}
 	if !a.rehearsal {
 		_, err = db.ExecContext(ctx, "INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
 		check(err)
@@ -381,7 +395,13 @@ func main() {
 		_ = srv.Shutdown(shutdown)
 	}()
 	log.Print("X-Panel ", env.origin)
-	if a.rehearsal {
+	if a.gateway != nil {
+		listener, listenErr := privateListener(env.addr)
+		if listenErr != nil {
+			log.Fatal("private socket unavailable / 内部套接字不可用")
+		}
+		err = srv.Serve(listener)
+	} else if a.rehearsal {
 		err = srv.ListenAndServeTLS("", "")
 	} else {
 		err = srv.ListenAndServe()

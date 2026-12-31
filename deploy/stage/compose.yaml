@@ -1,0 +1,73 @@
+x-panel: &panel
+  image: ${XP_IMAGE:?}
+  pull_policy: never
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 160
+  networks: [database]
+  environment:
+    XP_MODE: staging
+    XP_SITE: ${XP_SITE:?}
+    XP_PORTAL: ${XP_PORTAL:?}
+    XP_ADMIN: ${XP_ADMIN:?}
+    XP_PUBLIC_API: ${XP_PUBLIC_API:-}
+    XP_STAGE_DIR: /run/keys
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      POSTGRES_DB: xpanel_stage
+      POSTGRES_PASSWORD_FILE: /run/db-password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - ${XP_HOME:?}/postgres:/var/lib/postgresql/data
+      - ${XP_HOME:?}/db-password:/run/db-password:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "xpanel_stage"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *panel
+    command: ["server", "--migrate"]
+    profiles: [tools]
+    volumes:
+      - ${XP_HOME:?}/migration:/run/keys:ro
+  panel:
+    <<: *panel
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ${XP_HOME:?}/runtime:/run/keys:ro
+      - ${XP_HOME:?}/socket:/run/panel
+  gateway:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    networks: [edge]
+    ports:
+      - "${XP_BIND:?}:80:80"
+      - "${XP_BIND:?}:443:443"
+    volumes:
+      - ${XP_HOME:?}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${XP_HOME:?}/socket:/run/panel:ro
+      - ${XP_HOME:?}/certs:/data
+      - ${XP_HOME:?}/config:/config
+networks:
+  edge: {}
+  database:
+    internal: true

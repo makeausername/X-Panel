@@ -268,7 +268,7 @@ func (r *request) publicPage() {
 		}
 	}
 	base := r.origin
-	if d.Domain != "" {
+	if d.Domain != "" && r.gateway == nil {
 		base = "https://" + d.Domain
 	}
 	if path == "/robots.txt" {

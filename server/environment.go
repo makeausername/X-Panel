@@ -18,6 +18,7 @@ import (
 )
 
 type environment struct {
+	gateway                               *gateway
 	origin, addr, dsn, setup, node, probe string
 	tlsConfig                             *tls.Config
 }
@@ -87,7 +88,8 @@ func config(command string) (environment, error) {
 		}
 		return e, nil
 	}
-	if get("XP_MODE") != "rehearsal" {
+	stage := get("XP_MODE") == "staging"
+	if !stage && get("XP_MODE") != "rehearsal" {
 		return e, invalidConfig
 	}
 	for _, key := range []string{"XP_LOCAL", "XP_CONTAINER", "XP_DB", "XP_SETUP", "XP_NODE", "XP_PROBE", "XP_INBOX", "XP_JOBS", "XP_VERIFY", "XP_INSTANCE", "PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR", "PGOPTIONS"} {
@@ -95,12 +97,24 @@ func config(command string) (environment, error) {
 			return e, invalidConfig
 		}
 	}
-	addr, err := rehearsalAddress(e.origin)
 	dir, port := get("XP_STAGE_DIR"), get("XP_STAGE_PG_PORT")
-	if err != nil || !filepath.IsAbs(dir) || !portNumber(port) || port == "55830" || addr == "127.0.0.1:"+port {
-		return e, invalidConfig
+	dbhost, database := "127.0.0.1", "xpanel_rehearsal"
+	if stage {
+		g := &gateway{site: get("XP_SITE"), portal: get("XP_PORTAL"), admin: get("XP_ADMIN"), public: get("XP_PUBLIC_API")}
+		if g.validate() != nil || dir != "/run/keys" || port != "" || e.origin != "" {
+			return e, invalidConfig
+		}
+		e.gateway = g
+		e.addr = "/run/panel/http.sock"
+		e.origin = "https://" + g.site
+		dbhost, port, database = "db", "5432", "xpanel_stage"
+	} else {
+		addr, err := rehearsalAddress(e.origin)
+		if err != nil || !filepath.IsAbs(dir) || !portNumber(port) || port == "55830" || addr == "127.0.0.1:"+port {
+			return e, invalidConfig
+		}
+		e.addr = addr
 	}
-	e.addr = addr
 	role := "xp_runtime"
 	switch command {
 	case "migrate":
@@ -110,6 +124,9 @@ func config(command string) (environment, error) {
 		e.setup = strings.TrimSpace(string(setup))
 		if err != nil || !secretText.MatchString(e.setup) {
 			return e, invalidConfig
+		}
+		if stage {
+			break
 		}
 		cert, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
 		if err != nil {
@@ -133,8 +150,8 @@ func config(command string) (environment, error) {
 	if err != nil || !secretText.MatchString(pass) || pass == e.setup {
 		return e, invalidConfig
 	}
-	// Only the dedicated loopback database is reachable from this profile.
-	e.dsn = fmt.Sprintf("postgres://%s:%s@127.0.0.1:%s/xpanel_rehearsal?sslmode=disable&timezone=UTC&connect_timeout=5", role, pass, port)
+	// The DB is either loopback or on an internal-only Compose network.
+	e.dsn = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable&timezone=UTC&connect_timeout=5", role, pass, dbhost, port, database)
 	return e, nil
 }
 
@@ -142,13 +159,17 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema
-	if mode == "rehearsal" {
+	if mode == "rehearsal" || mode == "staging" {
 		var safe bool
 		role := "xp_runtime"
 		if command == "migrate" {
 			role = "xp_migrate"
 		}
-		err := db.QueryRowContext(ctx, `select current_database()='xpanel_rehearsal' and not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls) and current_user=$1 from pg_roles where rolname=current_user`, role).Scan(&safe)
+		dbName := "xpanel_rehearsal"
+		if mode == "staging" {
+			dbName = "xpanel_stage"
+		}
+		err := db.QueryRowContext(ctx, `select current_database()::text=$2 and not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls) and current_user::text=$1 from pg_roles where rolname=current_user`, role, dbName).Scan(&safe)
 		if err != nil || !safe {
 			return invalidConfig
 		}
@@ -179,7 +200,7 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
 	if _, err = tx.ExecContext(ctx, migrations); err != nil {
 		return err
 	}
-	if mode == "rehearsal" {
+	if mode == "rehearsal" || mode == "staging" {
 		_, err = tx.ExecContext(ctx, `REVOKE CREATE ON SCHEMA public FROM PUBLIC;
  UPDATE settings SET registration=false,payments=false;
  GRANT USAGE ON SCHEMA public TO xp_runtime;
