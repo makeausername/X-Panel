@@ -1,0 +1,104 @@
+name: Verify
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  ASTRO_TELEMETRY_DISABLED: "1"
+  GOTOOLCHAIN: local
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Format, vet and race tests
+        run: |
+          go mod download
+          go mod verify
+          test -z "$(gofmt -l server node probe shared/agent | tee /dev/stderr)"
+          go vet -tags=nomsgpack ./...
+          go test -race -count=1 -tags=nomsgpack ./...
+          git diff --exit-code -- go.mod go.sum
+      - name: Build all Linux components and record checksums
+        run: |
+          mkdir -p .local/bin
+          CGO_ENABLED=0 go build -mod=readonly -tags=nomsgpack -trimpath -o .local/bin/ ./server ./node ./probe
+          sha256sum .local/bin/{server,node,probe}
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.15.0"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Integrity, source and license policy
+        run: |
+          go mod download
+          go mod verify
+          node tests/dependencies.mjs
+          git diff --exit-code -- go.mod go.sum package-lock.json
+      - name: Audit complete npm lock including build tools
+        run: npm audit --registry=https://registry.npmjs.org --audit-level=moderate
+      - name: Check reachable Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags=nomsgpack ./...
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      XP_CHROMIUM: "1"
+      XP_FRESH_LABEL: ci
+      XP_EXPECT_NOTICE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.15.0"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Build and check both locales
+        run: |
+          npm ci --no-audit --no-fund
+          node tests/locales.mjs
+          npm run build
+          node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: API, agents, browser flows, recovery and fresh setup
+        run: bash tests/ci.sh
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.15.0"
+      - name: Compose build, database, node, probe and restart
+        run: bash tests/containers.sh

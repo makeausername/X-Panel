@@ -17,7 +17,9 @@ function otp(secret) {
     (mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000,
   ).padStart(6, "0");
 }
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: process.env.XP_CHROMIUM === "1" ? undefined : "chrome",
+});
 try {
   const a = await browser.newPage({ locale: "zh-CN", baseURL });
   a.setDefaultTimeout(9500);

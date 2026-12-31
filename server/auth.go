@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/argon2"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -87,7 +88,7 @@ func (r *request) command() M {
 		r.exec("delete from mailbox where email=$1 and purpose=$2", addr, purpose)
 		r.exec("insert into mailbox(email,purpose,digest,expires) values($1,$2,$3,now()+interval '10 minutes')", addr, purpose, hash(code))
 		// Local-only mailbox. Never return reset credentials to an unauthenticated browser.
-		check(os.MkdirAll(".local", 0700))
+		check(os.MkdirAll(filepath.Dir(os.Getenv("XP_INBOX")), 0700))
 		check(os.WriteFile(os.Getenv("XP_INBOX"), []byte(addr+" "+f.Purpose+" "+code+"\n"), 0600))
 		return nil
 	case "register", "reset":

@@ -1,0 +1,127 @@
+{
+  "github.com/boombuler/barcode@v1.0.1-0.20190219062509-6c824513bacc": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "36d2e94c565d51a5146d729e6be6a3d26168d473d97c94011b13700e82c622e4"
+  },
+  "github.com/gabriel-vasile/mimetype@v1.4.13": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "b5a867655833aca9e27c97e28e43dcfc62be0ba0e84f24157afedf8fdaaa2fc1"
+  },
+  "github.com/gin-contrib/sse@v1.1.0": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "03458b6d5828e1be1127ca2adf122572eb574fc47b56190c3b38203b8b2a98d0"
+  },
+  "github.com/gin-gonic/gin@v1.13.0": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "b104efb2c7700691650f27034e8541c5ae0ed9af54d884287f19a7467ca2fe7f"
+  },
+  "github.com/go-playground/locales@v0.14.1": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "a1a5ca382f9e8c646fa05240a74a6554bbc3084b5675f84c9eaafd3d95686612"
+  },
+  "github.com/go-playground/universal-translator@v0.18.1": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "a55d0c6e1a35ee6cf13afb4bbc3c8801cc570d7ac8edcd5e4503892f1c7ff4f7"
+  },
+  "github.com/go-playground/validator/v10@v10.30.3": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "9e321f6a1db81616a6c344d3aefddf9834fef23bdd913eae0db283dfa6753dff"
+  },
+  "github.com/goccy/go-yaml@v1.19.2": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "43fe703ea9ebe27f0a6e5d2a1f6dd094fbe324251c743498f3ec19986d7349cd"
+  },
+  "github.com/jackc/pgpassfile@v1.0.0": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "adb1663fda031df8f4344aa68f299fd87d80353e31339406742ded21dae65702"
+  },
+  "github.com/jackc/pgservicefile@v0.0.0-20240606120523-5a60cdf6a761": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "fc505773403fe869ed64cc2235cdd13988a427bb7e3a7e7004a3f4b27420f8fc"
+  },
+  "github.com/jackc/pgx/v5@v5.14.1": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "467f95e074fe23079a5623ed652619682692041b8551da27e3c2ddb9659a1507"
+  },
+  "github.com/jackc/puddle/v2@v2.2.4": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "2d50e98a4900b4d6457a38d39c1432fdc156fc2f7b365f2e33ec9344acbb0057"
+  },
+  "github.com/leodido/go-urn@v1.4.0": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "fe81a9072afbfe0fe32b0bc99a852d697d14fbbca99b0b1878ac8f5dcbdd6ee6"
+  },
+  "github.com/mattn/go-isatty@v0.0.20": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "08eab1118c80885fa1fa6a6dd7303f65a379fcb3733e063d20d1bbc2c76e6fa1"
+  },
+  "github.com/pelletier/go-toml/v2@v2.2.4": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "26844e4b53c5adec04e557fd7dfef281cc0205a7d355626b1c68b778b99e9e7b"
+  },
+  "github.com/pquerna/otp@v1.5.0": {
+    "family": "Apache",
+    "file": "LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "github.com/quic-go/qpack@v0.6.0": {
+    "family": "MIT",
+    "file": "LICENSE.md",
+    "sha256": "1b6a897efd39b20b3cdce8cd306160d115dbded39d855ceeffe21dc11e4d53df"
+  },
+  "github.com/quic-go/quic-go@v0.60.0": {
+    "family": "MIT",
+    "file": "LICENSE",
+    "sha256": "77d0b7b53e8abb84cf4dd3f9945a7fdf27044240d2e8023966a721a9a46fe96e"
+  },
+  "go.mongodb.org/mongo-driver/v2@v2.5.0": {
+    "family": "Apache",
+    "file": "LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  "golang.org/x/crypto@v0.62.0": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  "golang.org/x/net@v0.65.0": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  "golang.org/x/sync@v0.25.0": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  "golang.org/x/sys@v0.51.0": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  "golang.org/x/text@v0.45.0": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  "google.golang.org/protobuf@v1.36.11": {
+    "family": "BSD",
+    "file": "LICENSE",
+    "sha256": "4835612df0098ca95f8e7d9e3bffcb02358d435dbb38057c844c99d7f725eb20"
+  }
+}

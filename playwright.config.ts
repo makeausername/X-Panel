@@ -7,7 +7,7 @@ export default defineConfig({
   outputDir: ".local/playwright",
   use: {
     baseURL: "http://127.0.0.1:4285",
-    channel: "chrome",
+    channel: process.env.XP_CHROMIUM === "1" ? undefined : "chrome",
     locale: "zh-CN",
     trace: "off",
     screenshot: "off",

@@ -1,7 +1,13 @@
 name: xpanel-local
+x-runtime: &runtime
+  image: x-panel-local:0.3
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
 services:
   db:
-    image: postgres:17.12-bookworm
+    image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     environment:
       POSTGRES_USER: xpanel
       POSTGRES_PASSWORD: ${XP_PG:?generate local environment}
@@ -16,7 +22,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: x-panel-local:0.3
+    <<: *runtime
     depends_on:
       db:
         condition: service_healthy
@@ -32,7 +38,7 @@ services:
       XP_INBOX: /data/inbox.txt
     volumes: ["mail:/data"]
   node:
-    image: x-panel-local:0.3
+    <<: *runtime
     pull_policy: never
     command: ["node"]
     network_mode: service:panel
@@ -43,7 +49,7 @@ services:
       XP_ORIGIN: http://127.0.0.1:4290
     volumes: ["state:/data"]
   probe:
-    image: x-panel-local:0.3
+    <<: *runtime
     pull_policy: never
     command: ["probe"]
     network_mode: service:panel

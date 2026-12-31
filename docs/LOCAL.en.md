@@ -8,7 +8,7 @@ See [engineering checks and isolation](ENGINEERING.md) for the private develop b
 
 ## Start the workspace
 
-Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.4. From the repository root, run the commands below once. Skip this section if the instance is already running.
+Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.12. From the repository root, run the commands below once. Skip this section if the instance is already running.
 
 ```powershell
 npm ci

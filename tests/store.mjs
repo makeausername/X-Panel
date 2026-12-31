@@ -23,7 +23,9 @@ function otp() {
   ).padStart(6, "0");
 }
 const baseURL = "http://127.0.0.1:4285";
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: process.env.XP_CHROMIUM === "1" ? undefined : "chrome",
+});
 const ctx = await browser.newContext({
   baseURL,
   locale: "en-US",

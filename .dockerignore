@@ -16,3 +16,4 @@ landing/node_modules/**
 !node/**
 !probe/**
 !deploy/Dockerfile
+!deploy/site-build.mjs
