@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """X-Panel staging only. Requires Python 3.11+ and a local Docker daemon."""
+
 import argparse
 import contextlib
 import ipaddress
@@ -21,11 +22,25 @@ HERE = Path(__file__).resolve().parent
 BASE = Path("/var/lib")
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 # Do not inherit a remote Docker context, project overrides, proxies or XP_* secrets.
-ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin", "HOME": "/root", "LANG": "C.UTF-8"}
-KEYS = {"db-password": 999, "runtime/setup.txt": 10001,
-        "runtime/xp_runtime.txt": 10001, "migration/xp_migrate.txt": 10001}
-DIRS = {"postgres": 999, "migration": 10001, "runtime": 10001,
-        "config": 10001, "certs": 10001, "socket": 10001}
+ENV = {
+    "PATH": "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin",
+    "HOME": "/root",
+    "LANG": "C.UTF-8",
+}
+KEYS = {
+    "db-password": 999,
+    "runtime/setup.txt": 10001,
+    "runtime/xp_runtime.txt": 10001,
+    "migration/xp_migrate.txt": 10001,
+}
+DIRS = {
+    "postgres": 999,
+    "migration": 10001,
+    "runtime": 10001,
+    "config": 10001,
+    "certs": 10001,
+    "socket": 10001,
+}
 
 
 class Problem(Exception):
@@ -38,49 +53,79 @@ def require(ok, message):
 
 
 def run(*cmd, data=None, silent=False, timeout=90):
-    result = subprocess.run(cmd, env=ENV, text=True, input=data,
-                            capture_output=silent, timeout=timeout)
-    require(result.returncode == 0, "命令失败，请检查上一阶段 / Command failed, check previous step: " + Path(cmd[0]).name)
+    result = subprocess.run(
+        cmd, env=ENV, text=True, input=data, capture_output=silent, timeout=timeout
+    )
+    require(
+        result.returncode == 0,
+        "命令失败，请检查上一阶段 / Command failed, check previous step: "
+        + Path(cmd[0]).name,
+    )
     return (result.stdout or "").strip()
 
 
 def domain(name):
     parts = name.split(".")
-    return (len(name) <= 253 and len(parts) >= 2 and
-            re.fullmatch("[a-z]{2,63}", parts[-1]) and
-            all(re.fullmatch("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", s) for s in parts))
+    return (
+        len(name) <= 253
+        and len(parts) >= 2
+        and re.fullmatch("[a-z]{2,63}", parts[-1])
+        and all(re.fullmatch("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", s) for s in parts)
+    )
 
 
 def validate(cfg):
     hosts = names(cfg)
-    require(all(domain(h) for h in hosts), "域名格式错误，请使用小写域名 / Use lowercase DNS names without ports")
-    require(not cfg["api"] or cfg["api"] not in (cfg["site"], cfg["admin"], cfg["portal"]),
-            "独立 API 需要不同域名 / Use a distinct API host")
+    require(
+        all(domain(h) for h in hosts),
+        "域名格式错误，请使用小写域名 / Use lowercase DNS names without ports",
+    )
+    require(
+        not cfg["api"] or cfg["api"] not in (cfg["site"], cfg["admin"], cfg["portal"]),
+        "独立 API 需要不同域名 / Use a distinct API host",
+    )
     if cfg["ip"]:
         try:
             ip = ipaddress.IPv4Address(cfg["ip"])
         except ValueError:
             raise Problem("请填写公网 IPv4 / Expected a public IPv4 address") from None
-        require(ip.is_global and not ip.is_multicast and
-                not any(h.endswith((".test", ".local", ".invalid", ".localhost", ".example")) for h in hosts),
-                "公网模式需要有效域名和公网 IP / Public mode requires routable names and address")
+        require(
+            ip.is_global
+            and not ip.is_multicast
+            and not any(
+                h.endswith((".test", ".local", ".invalid", ".localhost", ".example"))
+                for h in hosts
+            ),
+            "公网模式需要有效域名和公网 IP / Public mode requires routable names and address",
+        )
     else:
-        require(all(h.endswith(".test") for h in hosts),
-                "隔离测试请使用 .test 域名 / Use .test names for loopback")
+        require(
+            all(h.endswith(".test") for h in hosts),
+            "隔离测试请使用 .test 域名 / Use .test names for loopback",
+        )
 
 
 def names(cfg):
-    return sorted(set([cfg["site"], cfg["admin"], cfg["portal"]] + ([cfg["api"]] if cfg["api"] else [])))
+    return sorted(
+        set(
+            [cfg["site"], cfg["admin"], cfg["portal"]]
+            + ([cfg["api"]] if cfg["api"] else [])
+        )
+    )
 
 
 def caddyfile(cfg):
     validate(cfg)
     tls = "" if cfg["ip"] else "  tls internal\n"
-    return ("{\n  admin off\n  persist_config off\n  skip_install_trust\n"
-            "  servers {\n    strict_sni_host on\n  }\n}\n" +
-            ", ".join("https://" + h for h in names(cfg)) + " {\n" + tls +
-            "  header -Server\n  reverse_proxy unix//run/panel/http.sock {\n"
-            "    header_up Host {http.request.host}\n    header_up X-Forwarded-Proto https\n  }\n}\n")
+    return (
+        "{\n  admin off\n  persist_config off\n  skip_install_trust\n"
+        "  servers {\n    strict_sni_host on\n  }\n}\n"
+        + ", ".join("https://" + h for h in names(cfg))
+        + " {\n"
+        + tls
+        + "  header -Server\n  reverse_proxy unix//run/panel/http.sock {\n"
+        "    header_up Host {http.request.host}\n    header_up X-Forwarded-Proto https\n  }\n}\n"
+    )
 
 
 def dns_check(cfg, resolve=socket.getaddrinfo):
@@ -91,13 +136,22 @@ def dns_check(cfg, resolve=socket.getaddrinfo):
             found = {x[4][0] for x in resolve(h, 443, type=socket.SOCK_STREAM)}
         except OSError:
             found = set()
-        require(found == {cfg["ip"]},
-                f"{h} DNS 需要单条直连 A 记录 / Expected only {cfg['ip']}, got {sorted(found)}")
+        require(
+            found == {cfg["ip"]},
+            f"{h} DNS 需要单条直连 A 记录 / Expected only {cfg['ip']}, got {sorted(found)}",
+        )
 
 
 def resources(cpu, memory, disk):
-    for label, actual, minimum in (("vCPU", cpu, 2), ("RAM MiB", memory, 3000), ("Free MiB", disk, 6144)):
-        require(actual >= minimum, f"{label} {actual} < {minimum}，请增加资源 / Increase resources")
+    for label, actual, minimum in (
+        ("vCPU", cpu, 2),
+        ("RAM MiB", memory, 3000),
+        ("Free MiB", disk, 6144),
+    ):
+        require(
+            actual >= minimum,
+            f"{label} {actual} < {minimum}，请增加资源 / Increase resources",
+        )
 
 
 def check_ports(bind):
@@ -106,16 +160,23 @@ def check_ports(bind):
             try:
                 s.bind((bind, port))
             except OSError:
-                raise Problem(f"TCP {port} 被占用，请检查现有服务 / TCP {port} unavailable, check existing services") from None
+                raise Problem(
+                    f"TCP {port} 被占用，请检查现有服务 / TCP {port} unavailable, check existing services"
+                ) from None
 
 
 def system_check(cfg, occupied):
     osinfo = platform.freedesktop_os_release()
-    debian = osinfo.get("ID") == "debian" and osinfo.get("VERSION_ID") in ("12","13")
+    debian = osinfo.get("ID") == "debian" and osinfo.get("VERSION_ID") in ("12", "13")
     runner = osinfo.get("ID") == "ubuntu" and osinfo.get("VERSION_ID") == "24.04"
-    require(platform.machine() == "x86_64" and (debian or (not cfg["ip"] and runner)),
-            "目标系统为 Debian 12/13 amd64 / Use Debian 12 or 13 amd64")
-    memory = int(re.search(r"MemTotal:\s*(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024
+    require(
+        platform.machine() == "x86_64" and (debian or (not cfg["ip"] and runner)),
+        "目标系统为 Debian 12/13 amd64 / Use Debian 12 or 13 amd64",
+    )
+    memory = (
+        int(re.search(r"MemTotal:\s*(\d+)", Path("/proc/meminfo").read_text())[1])
+        // 1024
+    )
     disks = [shutil.disk_usage(BASE).free]
     if Path("/var/lib/docker").exists():
         disks.append(shutil.disk_usage("/var/lib/docker").free)
@@ -124,26 +185,41 @@ def system_check(cfg, occupied):
     resources(cpu, memory, disk)
     require(time.time() > 1735689600, "检查系统时间 / Check system clock")
     if cfg["ip"]:
-        require(run("timedatectl", "show", "-p", "NTPSynchronized", "--value", silent=True) == "yes",
-                "请先同步时间 / Enable and synchronize NTP")
+        require(
+            run("timedatectl", "show", "-p", "NTPSynchronized", "--value", silent=True)
+            == "yes",
+            "请先同步时间 / Enable and synchronize NTP",
+        )
     for command in ("curl", "docker"):
-        require(shutil.which(command, path=ENV["PATH"]), "缺少依赖 / Install first: " + command)
+        require(
+            shutil.which(command, path=ENV["PATH"]),
+            "缺少依赖 / Install first: " + command,
+        )
     engine = run(*DOCKER, "version", "--format", "{{.Server.Version}}", silent=True)
     compose = run(*DOCKER, "compose", "version", "--short", silent=True)
-    require(int(engine.split(".")[0]) >= 28 and int(compose.lstrip("v").split(".")[0]) >= 2,
-            "请升级 Docker 和 Compose / Require Docker 28+ and Compose v2+")
+    require(
+        int(engine.split(".")[0]) >= 28 and int(compose.lstrip("v").split(".")[0]) >= 2,
+        "请升级 Docker 和 Compose / Require Docker 28+ and Compose v2+",
+    )
     run(*DOCKER, "buildx", "version", silent=True)
     print(f"Docker {engine}, Compose {compose}")
     if not occupied:
         check_ports("0.0.0.0" if cfg["ip"] else "127.0.0.1")
     dns_check(cfg)
     if cfg["ip"]:
-        for host in ("registry-1.docker.io", "registry.npmjs.org", "proxy.golang.org", "acme-v02.api.letsencrypt.org"):
+        for host in (
+            "registry-1.docker.io",
+            "registry.npmjs.org",
+            "proxy.golang.org",
+            "acme-v02.api.letsencrypt.org",
+        ):
             try:
-                with socket.create_connection((host,443), timeout=6):
+                with socket.create_connection((host, 443), timeout=6):
                     pass
             except OSError:
-                raise Problem(f"{host}:443 无法连接 / Check DNS and outbound HTTPS") from None
+                raise Problem(
+                    f"{host}:443 无法连接 / Check DNS and outbound HTTPS"
+                ) from None
     print("预检通过 / Preflight passed")
 
 
@@ -156,161 +232,299 @@ def write_new(path, value, uid, mode=0o600):
 
 def initialize(home, cfg):
     # Atomic publication prevents a partial set of credentials from becoming active.
-    require(not home.exists() and not home.is_symlink(), "目录已存在 / Refusing to replace existing state")
+    require(
+        not home.exists() and not home.is_symlink(),
+        "目录已存在 / Refusing to replace existing state",
+    )
     root = Path(tempfile.mkdtemp(prefix=".xp-new-", dir=home.parent))
-    for name,uid in DIRS.items():
+    for name, uid in DIRS.items():
         folder = root / name
         folder.mkdir(mode=0o700)
-        os.chown(folder,uid,uid)
-    for name,uid in KEYS.items():
-        write_new(root/name, secrets.token_hex(32)+"\n", uid)
-    write_new(root/"Caddyfile", caddyfile(cfg), 0, 0o644)
-    write_new(root/"instance.json", json.dumps(cfg, sort_keys=True)+"\n", 0)
+        os.chown(folder, uid, uid)
+    for name, uid in KEYS.items():
+        write_new(root / name, secrets.token_hex(32) + "\n", uid)
+    write_new(root / "Caddyfile", caddyfile(cfg), 0, 0o644)
+    write_new(root / "instance.json", json.dumps(cfg, sort_keys=True) + "\n", 0)
     root.rename(home)
 
 
 def verify(home, cfg):
     bad = "配置或凭证缺失、权限异常或域名已变化，请恢复原文件 / Restore the original files and configuration"
-    require(not home.is_symlink() and home.stat().st_uid==0 and stat.S_IMODE(home.stat().st_mode)==0o700, bad)
-    for name,uid in DIRS.items():
-        p=home/name
-        require(p.is_dir() and not p.is_symlink() and p.stat().st_uid==uid, bad)
-    for name in ("instance.json","Caddyfile"):
-        p=home/name
-        require(p.is_file() and not p.is_symlink() and p.stat().st_uid==0, bad)
-    require(json.loads((home/"instance.json").read_text()) == cfg and
-            (home/"Caddyfile").read_text()==caddyfile(cfg),bad)
-    values=set()
-    for name,uid in KEYS.items():
-        p=home/name
-        require(p.is_file() and not p.is_symlink() and p.stat().st_uid==uid and
-                stat.S_IMODE(p.stat().st_mode)==0o600, bad)
-        value=p.read_text().strip()
-        require(re.fullmatch("[a-f0-9]{64}",value) and value not in values,bad)
+    require(
+        not home.is_symlink()
+        and home.stat().st_uid == 0
+        and stat.S_IMODE(home.stat().st_mode) == 0o700,
+        bad,
+    )
+    for name, uid in DIRS.items():
+        p = home / name
+        require(p.is_dir() and not p.is_symlink() and p.stat().st_uid == uid, bad)
+    for name in ("instance.json", "Caddyfile"):
+        p = home / name
+        require(p.is_file() and not p.is_symlink() and p.stat().st_uid == 0, bad)
+    require(
+        json.loads((home / "instance.json").read_text()) == cfg
+        and (home / "Caddyfile").read_text() == caddyfile(cfg),
+        bad,
+    )
+    values = set()
+    for name, uid in KEYS.items():
+        p = home / name
+        require(
+            p.is_file()
+            and not p.is_symlink()
+            and p.stat().st_uid == uid
+            and stat.S_IMODE(p.stat().st_mode) == 0o600,
+            bad,
+        )
+        value = p.read_text().strip()
+        require(re.fullmatch("[a-f0-9]{64}", value) and value not in values, bad)
         values.add(value)
-    if (home/"initialized").exists():
-        require((home/"postgres/PG_VERSION").is_file(), "数据库目录不完整 / Restore the original database")
+    if (home / "initialized").exists():
+        require(
+            (home / "postgres/PG_VERSION").is_file(),
+            "数据库目录不完整 / Restore the original database",
+        )
 
 
 def compose(home, cfg, *args, quiet=False, timeout=180):
-    values = dict(ENV, XP_HOME=str(home), XP_IMAGE="x-panel-"+home.name+":ci",
-                  XP_BIND="0.0.0.0" if cfg["ip"] else "127.0.0.1",
-                  XP_SITE=cfg["site"], XP_PORTAL=cfg["portal"],
-                  XP_ADMIN=cfg["admin"], XP_PUBLIC_API=cfg["api"])
-    result = subprocess.run([*DOCKER,"compose","--env-file","/dev/null","-p",home.name,
-                             "-f",str(HERE/"compose.yaml"),*args],
-                            env=values, text=True, capture_output=quiet, timeout=timeout)
-    require(result.returncode==0, "Compose 失败，检查当前步骤后用原参数重试 / Compose failed, retry the same command: "+args[0])
+    values = dict(
+        ENV,
+        XP_HOME=str(home),
+        XP_IMAGE="x-panel-" + home.name + ":ci",
+        XP_BIND="0.0.0.0" if cfg["ip"] else "127.0.0.1",
+        XP_SITE=cfg["site"],
+        XP_PORTAL=cfg["portal"],
+        XP_ADMIN=cfg["admin"],
+        XP_PUBLIC_API=cfg["api"],
+    )
+    result = subprocess.run(
+        [
+            *DOCKER,
+            "compose",
+            "--env-file",
+            "/dev/null",
+            "-p",
+            home.name,
+            "-f",
+            str(HERE / "compose.yaml"),
+            *args,
+        ],
+        env=values,
+        text=True,
+        capture_output=quiet,
+        timeout=timeout,
+    )
+    require(
+        result.returncode == 0,
+        "Compose 失败，检查当前步骤后用原参数重试 / Compose failed, retry the same command: "
+        + args[0],
+    )
     return (result.stdout or "").strip()
 
 
 def create_roles(home, cfg):
     # Secret SQL travels on stdin only, never command arguments or installer output.
     sql = ["BEGIN;"]
-    for role,folder in (("xp_migrate","migration"),("xp_runtime","runtime")):
-        password=(home/folder/(role+".txt")).read_text().strip()
-        require(re.fullmatch("[0-9a-f]{64}",password),"凭证无效 / Invalid credentials")
+    for role, folder in (("xp_migrate", "migration"), ("xp_runtime", "runtime")):
+        password = (home / folder / (role + ".txt")).read_text().strip()
+        require(
+            re.fullmatch("[0-9a-f]{64}", password), "凭证无效 / Invalid credentials"
+        )
         sql.append(f"""DO $$ BEGIN
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='{role}') THEN
            CREATE ROLE {role} LOGIN PASSWORD '{password}';
           END IF;
         END $$;""")
-    sql += ["ALTER DATABASE xpanel_stage OWNER TO xp_migrate;",
-            "REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
-            "GRANT USAGE, CREATE ON SCHEMA public TO xp_migrate;", "COMMIT;"]
-    container=compose(home,cfg,"ps","-q","db",quiet=True)
-    require(re.fullmatch("[a-f0-9]{12,64}",container),"数据库未就绪 / Database not ready")
-    run(*DOCKER,"exec","-i",container,"psql","-X","-v","ON_ERROR_STOP=1","-U","postgres",
-        "-d","xpanel_stage",data="\n".join(sql),silent=True)
+    sql += [
+        "ALTER DATABASE xpanel_stage OWNER TO xp_migrate;",
+        "REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
+        "GRANT USAGE, CREATE ON SCHEMA public TO xp_migrate;",
+        "COMMIT;",
+    ]
+    container = compose(home, cfg, "ps", "-q", "db", quiet=True)
+    require(
+        re.fullmatch("[a-f0-9]{12,64}", container), "数据库未就绪 / Database not ready"
+    )
+    run(
+        *DOCKER,
+        "exec",
+        "-i",
+        container,
+        "psql",
+        "-X",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        "xpanel_stage",
+        data="\n".join(sql),
+        silent=True,
+    )
 
 
 def health(home, cfg):
-    args=["curl","--silent","--fail","--max-time","4","--noproxy","*"]
+    args = ["curl", "--silent", "--fail", "--max-time", "4", "--noproxy", "*"]
     if not cfg["ip"]:
-        args.extend(["--cacert",str(home/"certs/caddy/pki/authorities/local/root.crt")])
+        args.extend(
+            ["--cacert", str(home / "certs/caddy/pki/authorities/local/root.crt")]
+        )
     for host in names(cfg):
-        result=run(*args,"--resolve",host+":443:127.0.0.1","https://"+host+"/health",silent=True)
-        require(json.loads(result).get("version")=="staging-0.3", "服务版本异常 / Unexpected service version")
+        result = run(
+            *args,
+            "--resolve",
+            host + ":443:127.0.0.1",
+            "https://" + host + "/health",
+            silent=True,
+        )
+        require(
+            json.loads(result).get("version") == "staging-0.3",
+            "服务版本异常 / Unexpected service version",
+        )
 
 
-def install(home,cfg):
-    verify(home,cfg)
+def install(home, cfg):
+    verify(home, cfg)
+
     def dc(*args, **kwargs):
-        return compose(home,cfg,*args,**kwargs)
-    dc("config","--quiet")
+        return compose(home, cfg, *args, **kwargs)
+
+    dc("config", "--quiet")
     print("构建与网关配置 / Build and validate gateway")
-    dc("build","panel",timeout=1200)
-    dc("run","--rm","--no-deps","gateway","caddy","validate","--config","/etc/caddy/Caddyfile","--adapter","caddyfile")
+    dc("build", "panel", timeout=1200)
+    dc(
+        "run",
+        "--rm",
+        "--no-deps",
+        "gateway",
+        "caddy",
+        "validate",
+        "--config",
+        "/etc/caddy/Caddyfile",
+        "--adapter",
+        "caddyfile",
+    )
     print("初始化及迁移 / Initialize and migrate")
-    dc("up","-d","--wait","--wait-timeout","90","db")
-    create_roles(home,cfg)
-    if not (home/"initialized").exists():
-        write_new(home/"initialized","db\n",0)
-    dc("run","--rm","--no-deps","migrate")
-    dc("run","--rm","--no-deps","panel","server","--preflight")
-    dc("up","-d","--no-build","panel","gateway")
+    dc("up", "-d", "--wait", "--wait-timeout", "90", "db")
+    create_roles(home, cfg)
+    if not (home / "initialized").exists():
+        write_new(home / "initialized", "db\n", 0)
+    dc("run", "--rm", "--no-deps", "migrate")
+    dc("run", "--rm", "--no-deps", "panel", "server", "--preflight")
+    dc("up", "-d", "--no-build", "panel", "gateway")
     for _ in range(60):
         try:
-            health(home,cfg)
+            health(home, cfg)
             break
-        except (Problem,ValueError):
+        except (Problem, ValueError):
             time.sleep(2)
     else:
-        raise Problem("检查域名、证书和容器健康后重试 / Check DNS, certificates and health, then retry")
-    print("安装完成 / Ready: https://"+cfg["admin"]+"/admin")
-    print("首次安装码文件 / First setup code file:",home/"runtime/setup.txt")
+        raise Problem(
+            "检查域名、证书和容器健康后重试 / Check DNS, certificates and health, then retry"
+        )
+    print("安装完成 / Ready: https://" + cfg["admin"] + "/admin")
+    print("首次安装码文件 / First setup code file:", home / "runtime/setup.txt")
 
 
 def main():
-    parser=argparse.ArgumentParser(description="X-Panel 隔离安装 / Staging installer")
-    parser.add_argument("action",choices=["check","install","status"])
-    parser.add_argument("--instance",default="default",help="实例名 / Instance name")
-    parser.add_argument("--site",required=True,help="官网域名 / Website domain")
-    for flag,label in (("portal","用户中心 / User"),("admin","后台 / Admin"),("api","只读 API / Public API")):
-        parser.add_argument("--"+flag,default="",help=label)
-    parser.add_argument("--public",action="store_true",help="公网 HTTPS / Enable public HTTPS")
-    parser.add_argument("--public-ip",default="",help="预期 IPv4 / Expected IPv4")
-    args=parser.parse_args()
-    require(re.fullmatch("[a-z][a-z0-9-]{0,24}",args.instance),"实例名无效 / Invalid instance name")
-    require(args.public==bool(args.public_ip),"公网模式请同时指定 / Specify both --public and --public-ip")
-    cfg=dict(ip=args.public_ip,site=args.site,portal=args.portal or args.site,
-             admin=args.admin or args.site,api=args.api)
+    parser = argparse.ArgumentParser(description="X-Panel 隔离安装 / Staging installer")
+    parser.add_argument("action", choices=["check", "install", "status"])
+    parser.add_argument("--instance", default="default", help="实例名 / Instance name")
+    parser.add_argument("--site", required=True, help="官网域名 / Website domain")
+    for flag, label in (
+        ("portal", "用户中心 / User"),
+        ("admin", "后台 / Admin"),
+        ("api", "只读 API / Public API"),
+    ):
+        parser.add_argument("--" + flag, default="", help=label)
+    parser.add_argument(
+        "--public", action="store_true", help="公网 HTTPS / Enable public HTTPS"
+    )
+    parser.add_argument("--public-ip", default="", help="预期 IPv4 / Expected IPv4")
+    args = parser.parse_args()
+    require(
+        re.fullmatch("[a-z][a-z0-9-]{0,24}", args.instance),
+        "实例名无效 / Invalid instance name",
+    )
+    require(
+        args.public == bool(args.public_ip),
+        "公网模式请同时指定 / Specify both --public and --public-ip",
+    )
+    cfg = dict(
+        ip=args.public_ip,
+        site=args.site,
+        portal=args.portal or args.site,
+        admin=args.admin or args.site,
+        api=args.api,
+    )
     validate(cfg)
-    require(sys.platform=="linux" and os.geteuid()==0,"请在 Linux 使用 sudo / Use sudo on Linux")
+    require(
+        sys.platform == "linux" and os.geteuid() == 0,
+        "请在 Linux 使用 sudo / Use sudo on Linux",
+    )
     import fcntl
+
     os.umask(0o077)
-    home=BASE/("xpstage-"+args.instance)
+    home = BASE / ("xpstage-" + args.instance)
     with contextlib.ExitStack() as stack:
-        if args.action=="install":
-            lock=stack.enter_context(os.fdopen(os.open("/run/"+home.name+".lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),"r+"))
+        if args.action == "install":
+            lock = stack.enter_context(
+                os.fdopen(
+                    os.open(
+                        "/run/" + home.name + ".lock",
+                        os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+                        0o600,
+                    ),
+                    "r+",
+                )
+            )
             try:
-                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Problem("安装任务已运行 / Another installation is running") from None
-        existing=home.exists()
+                raise Problem(
+                    "安装任务已运行 / Another installation is running"
+                ) from None
+        existing = home.exists()
         if existing:
-            verify(home,cfg)
-        if args.action=="status":
-            require(existing,"尚未安装 / Not installed")
-            health(home,cfg)
+            verify(home, cfg)
+        if args.action == "status":
+            require(existing, "尚未安装 / Not installed")
+            health(home, cfg)
             print("HTTPS 与数据库就绪 / HTTPS and database ready")
             return
-        occupied=False
+        occupied = False
         if existing:
-            occupied=bool(compose(home,cfg,"ps","--status","running","-q","gateway",quiet=True))
-        system_check(cfg,occupied)
-        if args.action=="install":
+            occupied = bool(
+                compose(
+                    home, cfg, "ps", "--status", "running", "-q", "gateway", quiet=True
+                )
+            )
+        system_check(cfg, occupied)
+        if args.action == "install":
             if not existing:
-                require(not run(*DOCKER,"ps","-aq","--filter","label=com.docker.compose.project="+home.name,silent=True),
-                        "已有同名项目 / Existing Compose project, restore its state")
-                initialize(home,cfg)
-            install(home,cfg)
+                require(
+                    not run(
+                        *DOCKER,
+                        "ps",
+                        "-aq",
+                        "--filter",
+                        "label=com.docker.compose.project=" + home.name,
+                        silent=True,
+                    ),
+                    "已有同名项目 / Existing Compose project, restore its state",
+                )
+                initialize(home, cfg)
+            install(home, cfg)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     try:
         main()
     except Problem as err:
         sys.exit(str(err))
-    except (OSError,ValueError,subprocess.TimeoutExpired) as err:
-        sys.exit("系统检查失败，请核对文件、权限和服务 / Check files, permissions and services: "+type(err).__name__)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as err:
+        sys.exit(
+            "系统检查失败，请核对文件、权限和服务 / Check files, permissions and services: "
+            + type(err).__name__
+        )
