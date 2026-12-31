@@ -1,6 +1,6 @@
 # X-Panel 1.0 产品需求文档
 
-[本地体验指南](../README.md) · [0.2 本地交付与测试记录](LOCAL-02.md) · [0.1 基线](LOCAL-STATUS.md)
+[本地体验指南](../README.md) · [0.3 官网与装修记录](LOCAL-03.md) · [0.2 本地回归](LOCAL-02.md) · [0.1 基线](LOCAL-STATUS.md)
 
 **内部执行稿 0.4 · 本地完整流程 A1 至 A8**
 

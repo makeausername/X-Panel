@@ -1,4 +1,6 @@
-# X-Panel 0.2.0 本地开发和验证记录
+# X-Panel 0.2.0 本地开发和验证记录（归档）
+
+当前版本见 [0.3 商家官网与装修](LOCAL-03.md)。
 
 [中文体验指南](../README.md) · [English quick start](LOCAL.en.md) · [本轮清单](FEATURES.md#core) · [执行计划](ROADMAP.md#local-next) · [接口约定](../contracts/local-02.md)
 
