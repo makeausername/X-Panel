@@ -1,22 +1,11 @@
 import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { createHmac, randomUUID } from "node:crypto";
+import { otp } from "./otp.mjs";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 const baseURL = "http://127.0.0.1:4287";
 import { freshName } from "../deploy/instance.mjs";
 const dir = ".local/" + freshName() + "/";
-function otp(secret) {
-  const bits = Array.from(secret, (x) =>
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(x).toString(2).padStart(5, "0"),
-  ).join("");
-  const k = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const mac = createHmac("sha1", k).update(counter).digest();
-  return String(
-    (mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000,
-  ).padStart(6, "0");
-}
 const browser = await chromium.launch({
   channel: process.env.XP_CHROMIUM === "1" ? undefined : "chrome",
 });

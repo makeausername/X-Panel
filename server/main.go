@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 	"xpanel.local/server/store"
@@ -41,6 +42,7 @@ var meteringSchema string
 
 type M = map[string]any
 type app struct {
+	rehearsal                   bool
 	db                          *sql.DB
 	setup, probe, agent, origin string
 }
@@ -191,7 +193,8 @@ func (a *app) handle(c *gin.Context) {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		if r.area != "" {
-			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == a.origin || c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
+			allowed(!a.rehearsal || rehearsalAction(r.area, r.action))
+			allowed(c.GetHeader("X-Panel") == "local" && (c.GetHeader("Origin") == a.origin || !a.rehearsal && c.GetHeader("Origin") == "") && c.GetHeader("Sec-Fetch-Site") != "cross-site")
 		}
 		valid(c.ShouldBindJSON(&r.in) == nil)
 	}
@@ -227,7 +230,7 @@ func (a *app) handle(c *gin.Context) {
 		if r.session == "-" {
 			age = -1
 		}
-		http.SetCookie(c.Writer, &http.Cookie{Name: "xp_" + r.area, Value: r.session, Path: "/api/" + r.area, MaxAge: age, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(c.Writer, &http.Cookie{Name: "xp_" + r.area, Value: r.session, Path: "/api/" + r.area, MaxAge: age, HttpOnly: true, Secure: a.rehearsal, SameSite: http.SameSiteStrictMode})
 	}
 	if data == nil {
 		data = M{"ok": true}
@@ -242,14 +245,22 @@ func (a *app) router() http.Handler {
 	var window time.Time
 	var calls int
 	g.Use(func(c *gin.Context) {
-		if "http://"+c.Request.Host != a.origin {
+		scheme, connect := "http://", "'self' http://127.0.0.1:*"
+		if a.rehearsal {
+			scheme, connect = "https://", "'self'"
+			if c.Request.TLS == nil {
+				c.AbortWithStatus(403)
+				return
+			}
+		}
+		if scheme+c.Request.Host != a.origin {
 			c.AbortWithStatus(403)
 			return
 		}
 		c.Header("Cache-Control", "no-store")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "no-referrer")
-		c.Header("Content-Security-Policy", "default-src 'self'; connect-src 'self' http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		c.Header("Content-Security-Policy", "default-src 'self'; connect-src "+connect+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		if c.Request.Method == "POST" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			lock.Lock()
 			if time.Now().After(window) {
@@ -273,11 +284,17 @@ func (a *app) router() http.Handler {
 			c.Status(503)
 			return
 		}
-		c.JSON(200, M{"version": "local-0.3", "database": "ok"})
+		version := "local-0.3"
+		if a.rehearsal {
+			version = "rehearsal-0.3"
+		}
+		c.JSON(200, M{"version": version, "database": "ok"})
 	})
 	g.GET("/api/:area/state", a.handle)
 	g.POST("/api/:area/action/:action", a.handle)
-	g.POST("/sync/v1/:kind", a.handle)
+	if !a.rehearsal {
+		g.POST("/sync/v1/:kind", a.handle)
+	}
 	g.Static("/assets", "./dist/assets")
 	for _, p := range append([]string{"/api/public/site", "/site-icon", "/site-share", "/sitemap.xml", "/robots.txt"}, paths...) {
 		g.GET(p, a.handle)
@@ -321,39 +338,57 @@ func (a *app) upkeep(ctx context.Context) {
 	}
 }
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	if os.Getenv("XP_LOCAL") != "1" {
-		log.Fatal("Local sandbox only")
+	command := "serve"
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || (os.Args[1] != "--preflight" && os.Args[1] != "--migrate") {
+			log.Fatal(invalidConfig)
+		}
+		command = strings.TrimPrefix(os.Args[1], "--")
 	}
-	db, err := sql.Open("pgx", os.Getenv("XP_DB"))
-	check(err)
+	env, err := config(command)
+	if err != nil {
+		log.Fatal(invalidConfig)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := sql.Open("pgx", env.dsn)
+	if err != nil {
+		log.Fatal(invalidConfig)
+	}
 	defer db.Close()
 	db.SetMaxOpenConns(10)
-	a := app{db: db, agent: os.Getenv("XP_NODE"), probe: os.Getenv("XP_PROBE"), setup: os.Getenv("XP_SETUP"), origin: os.Getenv("XP_ORIGIN")}
-	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
-		log.Fatal("invalid local configuration")
+	if err = prepareDatabase(ctx, db, os.Getenv("XP_MODE"), command); err != nil {
+		log.Fatal("database, migration or role check failed / 数据库、迁移或角色检查失败")
 	}
-	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema); err != nil {
-		log.Fatal("migration failed ", err)
+	if command != "serve" {
+		log.Print("OK / 通过 ", command)
+		return
 	}
-	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
-	check(err)
-	go a.upkeep(ctx)
-	go a.jobs(ctx)
-	addr := strings.TrimPrefix(a.origin, "http://")
-	if os.Getenv("XP_CONTAINER") == "1" {
-		addr = ":4290"
+	a := app{db: db, origin: env.origin, setup: env.setup, agent: env.node, probe: env.probe, rehearsal: env.tlsConfig != nil}
+	if !a.rehearsal {
+		_, err = db.ExecContext(ctx, "INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
+		check(err)
+		go a.upkeep(ctx)
+		go a.jobs(ctx)
 	}
-	srv := http.Server{Addr: addr, Handler: a.router(), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	srv := http.Server{Addr: env.addr, TLSConfig: env.tlsConfig, Handler: a.router(), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Print("X-Panel local ", a.origin)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+	log.Print("X-Panel ", env.origin)
+	if a.rehearsal {
+		err = srv.ListenAndServeTLS("", "")
+	} else {
+		err = srv.ListenAndServe()
 	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal("listener failed / 监听失败")
+	}
+	stop()
+	<-done
 }

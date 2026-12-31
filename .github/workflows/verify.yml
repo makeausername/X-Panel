@@ -26,9 +26,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - name: Check branch guard
+        run: sh tests/guard.sh
       - name: Format, vet and race tests
         run: |
           go mod download
@@ -90,6 +93,10 @@ jobs:
           node_modules/.bin/playwright install --with-deps chromium --only-shell
       - name: API, agents, browser flows, recovery and fresh setup
         run: bash tests/ci.sh
+      - name: HTTPS rehearsal and database role separation
+        run: |
+          go build -mod=readonly -tags=nomsgpack -o .local/rehearsal ./server
+          node tests/rehearsal.mjs
   containers:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

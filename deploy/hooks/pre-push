@@ -1,0 +1,27 @@
+#!/bin/sh
+# Local accident prevention for this checkout. GitHub permissions still govern remote writes.
+set -eu
+case "$2" in
+  https://github.com/makeausername/X-Panel.git|git@github.com:makeausername/X-Panel.git) ;;
+  *) exit 0 ;;
+esac
+while read -r local_ref local_id remote_ref remote_id; do
+  case "$remote_ref" in
+    refs/heads/main)
+      echo "Use a reviewed pull request for main / 请通过已审查的拉取请求更新 main" >&2
+      exit 1 ;;
+    refs/heads/develop)
+      case "$local_id" in
+        0000000000000000000000000000000000000000)
+          echo "Cannot delete develop / 不允许删除 develop" >&2
+          exit 1 ;;
+      esac
+      case "$remote_id" in
+        0000000000000000000000000000000000000000) ;;
+        *) git merge-base --is-ancestor "$remote_id" "$local_id" || {
+          echo "Fetch and integrate develop before pushing / 请先同步 develop" >&2
+          exit 1
+        } ;;
+      esac ;;
+  esac
+done

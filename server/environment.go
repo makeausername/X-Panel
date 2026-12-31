@@ -1,0 +1,209 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type environment struct {
+	origin, addr, dsn, setup, node, probe string
+	tlsConfig                             *tls.Config
+}
+
+var (
+	invalidConfig = errors.New("invalid isolated environment / 隔离配置无效")
+	dnsLabel      = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+	secretText    = regexp.MustCompile("^[0-9a-f]{64}$")
+)
+
+func portNumber(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1024 && n <= 65535 && strconv.Itoa(n) == port
+}
+
+func rehearsalAddress(origin string) (string, error) {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || origin != "https://"+u.Host || !portNumber(u.Port()) {
+		return "", invalidConfig
+	}
+	host := u.Hostname()
+	if len(host) > 253 || net.ParseIP(host) != nil || !strings.Contains(host, ".") || u.Host != host+":"+u.Port() {
+		return "", invalidConfig
+	}
+	for _, label := range strings.Split(host, ".") {
+		if !dnsLabel.MatchString(label) {
+			return "", invalidConfig
+		}
+	}
+	return "127.0.0.1:" + u.Port(), nil
+}
+
+func readPrivate(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
+		return nil, invalidConfig
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, invalidConfig
+	}
+	return b, nil
+}
+
+func config(command string) (environment, error) {
+	get := os.Getenv
+	e := environment{origin: get("XP_ORIGIN")}
+	if get("XP_MODE") == "" && get("XP_LOCAL") == "1" && command == "serve" && get("XP_STAGE_DIR") == "" && get("XP_STAGE_PG_PORT") == "" {
+		e.addr = strings.TrimPrefix(e.origin, "http://")
+		host, port, err := net.SplitHostPort(e.addr)
+		if err != nil || host != "127.0.0.1" || e.origin != "http://127.0.0.1:"+port || !portNumber(port) {
+			return e, invalidConfig
+		}
+		switch get("XP_CONTAINER") {
+		case "":
+		case "1":
+			if port != "4290" {
+				return e, invalidConfig
+			}
+			e.addr = ":4290"
+		default:
+			return e, invalidConfig
+		}
+		e.dsn, e.node, e.probe, e.setup = get("XP_DB"), get("XP_NODE"), get("XP_PROBE"), get("XP_SETUP")
+		if e.dsn == "" || len(e.node) < 32 || len(e.probe) < 32 || len(e.setup) < 32 || e.node == e.probe || e.setup == e.node || e.setup == e.probe {
+			return e, invalidConfig
+		}
+		return e, nil
+	}
+	if get("XP_MODE") != "rehearsal" {
+		return e, invalidConfig
+	}
+	for _, key := range []string{"XP_LOCAL", "XP_CONTAINER", "XP_DB", "XP_SETUP", "XP_NODE", "XP_PROBE", "XP_INBOX", "XP_JOBS", "XP_VERIFY", "XP_INSTANCE", "PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR", "PGOPTIONS"} {
+		if get(key) != "" {
+			return e, invalidConfig
+		}
+	}
+	addr, err := rehearsalAddress(e.origin)
+	dir, port := get("XP_STAGE_DIR"), get("XP_STAGE_PG_PORT")
+	if err != nil || !filepath.IsAbs(dir) || !portNumber(port) || port == "55830" || addr == "127.0.0.1:"+port {
+		return e, invalidConfig
+	}
+	e.addr = addr
+	role := "xp_runtime"
+	switch command {
+	case "migrate":
+		role = "xp_migrate"
+	case "serve", "preflight":
+		setup, err := readPrivate(filepath.Join(dir, "setup.txt"))
+		e.setup = strings.TrimSpace(string(setup))
+		if err != nil || !secretText.MatchString(e.setup) {
+			return e, invalidConfig
+		}
+		cert, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
+		if err != nil {
+			return e, invalidConfig
+		}
+		key, err := readPrivate(filepath.Join(dir, "tls.key"))
+		if err != nil {
+			return e, invalidConfig
+		}
+		host, _, _ := net.SplitHostPort(strings.TrimPrefix(e.origin, "https://"))
+		pair, err := tls.X509KeyPair(cert, key)
+		if err != nil || pair.Leaf == nil || time.Now().Before(pair.Leaf.NotBefore) || !time.Now().Before(pair.Leaf.NotAfter) || pair.Leaf.VerifyHostname(host) != nil {
+			return e, invalidConfig
+		}
+		e.tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
+	default:
+		return e, invalidConfig
+	}
+	data, err := readPrivate(filepath.Join(dir, role+".txt"))
+	pass := strings.TrimSpace(string(data))
+	if err != nil || !secretText.MatchString(pass) || pass == e.setup {
+		return e, invalidConfig
+	}
+	// Only the dedicated loopback database is reachable from this profile.
+	e.dsn = fmt.Sprintf("postgres://%s:%s@127.0.0.1:%s/xpanel_rehearsal?sslmode=disable&timezone=UTC&connect_timeout=5", role, pass, port)
+	return e, nil
+}
+
+func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema
+	if mode == "rehearsal" {
+		var safe bool
+		role := "xp_runtime"
+		if command == "migrate" {
+			role = "xp_migrate"
+		}
+		err := db.QueryRowContext(ctx, `select current_database()='xpanel_rehearsal' and not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls) and current_user=$1 from pg_roles where rolname=current_user`, role).Scan(&safe)
+		if err != nil || !safe {
+			return invalidConfig
+		}
+		if command != "migrate" {
+			for _, asset := range []string{"dist/index.html", "dist/admin/index.html", "dist/site/index.html"} {
+				info, err := os.Stat(asset)
+				if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+					return invalidConfig
+				}
+			}
+			err = db.QueryRowContext(ctx, `select not has_schema_privilege('public','create')
+    and not pg_has_role('xp_migrate','member')
+    and not has_table_privilege('ledger','UPDATE')
+    and has_table_privilege('settings','SELECT')
+    and has_table_privilege('accounts','INSERT')
+    and has_table_privilege('storefront','INSERT')`).Scan(&safe)
+			if err != nil || !safe {
+				return invalidConfig
+			}
+			return nil
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, migrations); err != nil {
+		return err
+	}
+	if mode == "rehearsal" {
+		_, err = tx.ExecContext(ctx, `REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+ UPDATE settings SET registration=false,payments=false;
+ GRANT USAGE ON SCHEMA public TO xp_runtime;
+ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM xp_runtime;
+ GRANT SELECT ON ALL TABLES IN SCHEMA public TO xp_runtime;
+ GRANT INSERT ON accounts, sessions, events, audit, storefront TO xp_runtime;
+ GRANT UPDATE(last_step,recovery) ON accounts TO xp_runtime;
+ GRANT UPDATE(id) ON settings TO xp_runtime;
+ GRANT DELETE ON sessions TO xp_runtime;
+ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO xp_runtime;`)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func rehearsalAction(area, action string) bool {
+	if area != "admin" {
+		return false
+	}
+	switch action {
+	case "prepare", "setup", "login", "logout", "validateSite", "saveSite", "publishSite", "restoreSite":
+		return true
+	}
+	return false
+}

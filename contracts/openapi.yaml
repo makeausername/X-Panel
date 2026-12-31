@@ -1,8 +1,15 @@
 openapi: 3.0.3
 info:
-  title: X-Panel isolated local API
+  title: X-Panel sandbox and HTTPS rehearsal API
   version: 0.3.0
 paths:
+  /health:
+    get:
+      summary: Readiness check. Exact Host required. HTTPS rehearsal requires native TLS and uses a separate database.
+      responses:
+        '200': {description: Database available. Version identifies local-0.3 or rehearsal-0.3.}
+        '403': {description: Host or transport mismatch}
+        '503': {description: Database unavailable}
   /api/public/site:
     get:
       summary: Published local storefront, public products, downloads, knowledge and optional aggregate health
@@ -27,7 +34,7 @@ paths:
       - $ref: '#/components/parameters/Area'
       - {name: action, in: path, required: true, schema: {type: string}}
     post:
-      summary: Local commands, same-origin session and explicit UI header. Never retry a payment with a new key.
+      summary: Same-origin session and explicit UI header. HTTPS rehearsal also requires matching Origin and only permits admin setup, authentication and site editing. Never retry a payment with a new key.
       parameters:
         - {name: X-Panel, in: header, required: true, schema: {type: string, enum: [local]}}
       requestBody:
@@ -44,7 +51,7 @@ paths:
         '429': {description: Rate limited}
   /sync/v1/{kind}:
     post:
-      summary: Local node or probe, bearer per identity. Retain and retry the same batch ID until acknowledged.
+      summary: Disabled in HTTPS rehearsal (404). Local node or probe, bearer per identity. Retain and retry the same batch ID until acknowledged.
       security: [{agent: []}]
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [enroll, node, probe, claim, complete]}}
