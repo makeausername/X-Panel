@@ -17,4 +17,5 @@ type Plan struct {
 	GroupName string
 	Active    bool
 	Revision  int32
+	Addon     bool
 }

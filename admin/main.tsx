@@ -1,99 +1,933 @@
-import {useState} from "react"
-import {LayoutDashboard,Users,Package,ReceiptText,Wallet,Server,LifeBuoy,Gift,Palette,ShieldCheck,History,Settings,ContactRound,Check,ArrowRight,Plus} from 'lucide-react'
-import {mount,type NavItem} from '../shared/app'
-import {Account,Ledger,Orders,Tickets} from '../shared/pages'
-import {Button,Badge,Panel,Stats,Table,t,bilingual,money,date,dataSize,pass,reason,amount,download,fmtID} from '../shared/ui'
-import type {PageProps,State,Plan,NodeInfo,Field} from '../shared/model'
+import { useState } from "react";
+import {
+  LayoutDashboard,
+  Users,
+  Package,
+  ReceiptText,
+  Wallet,
+  Server,
+  LifeBuoy,
+  Gift,
+  Palette,
+  ShieldCheck,
+  History,
+  Settings,
+  ContactRound,
+  Check,
+  ArrowRight,
+  Plus,
+} from "lucide-react";
+import { mount, type NavItem } from "../shared/app";
+import { Account, Ledger, Orders, Tickets } from "../shared/pages";
+import {
+  Button,
+  Badge,
+  Panel,
+  Stats,
+  Table,
+  t,
+  bilingual,
+  money,
+  date,
+  dataSize,
+  pass,
+  reason,
+  amount,
+  download,
+  fmtID,
+} from "../shared/ui";
+import type { PageProps, State, Plan, NodeInfo, Field } from "../shared/model";
 
-function health(n:NodeInfo){
- if(n.revoked)return 'revoked'
- if(!n.enrolled)return 'wait'
- if(n.maintenance)return 'maintenance'
- if(!n.fresh)return 'unknown'
- if(!n.running||n.observed&&!n.reachable||n.revision!==n.applied)return 'down'
- return n.observed?'normal':'unknown'
+function health(n: NodeInfo) {
+  if (n.revoked) return "revoked";
+  if (!n.enrolled) return "wait";
+  if (n.maintenance) return "maintenance";
+  if (!n.fresh) return "unknown";
+  if (!n.running || (n.observed && !n.reachable) || n.revision !== n.applied)
+    return "down";
+  return n.observed ? "normal" : "unknown";
 }
-function nav(s:State):NavItem[]{
- const entries:NavItem[]=[['home',LayoutDashboard]]
- if(s.accounts)entries.push(['people',Users])
- if(s.coupons)entries.push(['plans',Package])
- if(s.orders)entries.push(['orders',ReceiptText])
- if(s.ledger)entries.push(['financePage',Wallet])
- if(s.nodes)entries.push(['nodes',Server])
- if(s.tickets)entries.push(['tickets',LifeBuoy])
- if(s.coupons)entries.push(['marketing',Gift])
- if(s.system)entries.push(['site',Palette],['team',ContactRound])
- if(s.audit)entries.push(['activity',History])
- if(s.system)entries.push(['system',Settings])
- return [...entries,['account',ShieldCheck]]
+function nav(s: State): NavItem[] {
+  const entries: NavItem[] = [["home", LayoutDashboard]];
+  if (s.accounts) entries.push(["people", Users]);
+  if (s.coupons) entries.push(["plans", Package]);
+  if (s.orders) entries.push(["orders", ReceiptText]);
+  if (s.ledger) entries.push(["financePage", Wallet]);
+  if (s.nodes) entries.push(["nodes", Server]);
+  if (s.tickets) entries.push(["tickets", LifeBuoy]);
+  if (s.coupons) entries.push(["marketing", Gift]);
+  if (s.system) entries.push(["site", Palette], ["team", ContactRound]);
+  if (s.audit) entries.push(["activity", History]);
+  if (s.system) entries.push(["system", Settings]);
+  return [...entries, ["account", ShieldCheck]];
 }
-const currencies:Field=['currency','currency','CNY',['CNY','USD']]
-function Admin(props:PageProps){
- const {s,ask,page,go}=props
- const [search,find]=useState("")
- const role=s.me![0].role,can=(...roles:string[])=>role==="owner"||roles.includes(role)
- const brand=s.settings[0],sys=s.system?.[0]
- const addPlan=(p?:Plan)=>ask({title:p?"edit":"create",action:"plan",data:{id:p?.id??0,revision:p?.revision??0},fields:[
- ["name","cn",p?.name],["en","en",p?.en],["price","cents",p?.price??2500,"number"],["currency","currency",p?.currency??"CNY",["CNY","USD"]],["months","months",p?.months??1,"number"],["quota","quota",p?.quota??102400,"number"],["devices","devicesN",p?.devices??3,"number"],["speed","speed",p?.speed??100,"number"],["group","group",p?.group_name??"default"]
- ]})
- const sets:[string,boolean][]=[["registration",brand.registration],["payments",brand.payments]]
- switch(page){
- case 'account':return <Account {...props}/>
- case 'people':return <Panel title="people" tools={<input aria-label={t('search')} placeholder={t("search")} value={search} onChange={e=>find(e.target.value)}/>}>
- <Table heads={["UID","email","tag","status","plan","used","action"]} rows={s.accounts!.filter(u=>[u.email,u.id,u.tag].join(" ").toLowerCase().includes(search.toLowerCase())).map(u=>{
- const a=s.services!.find(x=>x.uid===u.id)
- return [u.id,u.email,u.tag,<Badge label={u.suspended?"paused":"normal"}/>,a?bilingual(a.name,a.en):"—",a?dataSize(a.used):"—",
- <div className="actions">{can("ops")&&<><Button variant="outline" onClick={()=>ask({action:"tag",title:"tag",fields:[["note","tag",u.tag]],data:{id:u.id},hint:u.email})}>{t("tag")}</Button>
- <Button variant="outline" onClick={()=>ask({action:"suspend",title:u.suspended?"resume":"suspend",hint:u.email,data:{id:u.id,enabled:!u.suspended},fields:[reason]})}>{t(u.suspended?"resume":"suspend")}</Button></>}
- {can("finance")&&<Button variant="outline" onClick={()=>ask({action:"credit",title:"credit",hint:u.email,data:{id:u.id},fields:[amount,currencies,reason,pass]})}>{t("credit")}</Button>}</div>]
- })}/></Panel>
- case 'plans':return <Panel title="plans" tools={can("ops")&&<Button onClick={()=>addPlan()}><Plus/>{t("create")}</Button>}>
- <Table heads={["plan","price","months","quota","devicesN","group","status","action"]} rows={s.plans.map(p=>[<><b>{p.name}</b><small>{p.en}</small></>,money(p.price,p.currency),p.months,dataSize(p.quota),p.devices,p.group_name,<Badge label={p.active?"onSale":"offSale"}/>,can("ops")&&<div className="actions"><Button variant="outline" onClick={()=>addPlan(p)}>{t("edit")}</Button><Button variant="ghost" onClick={()=>ask({action:"publish",title:p.active?"unpublish":"publish",hint:p.name,data:{id:p.id,enabled:!p.active}})}>{t(p.active?"unpublish":"publish")}</Button></div>])}/></Panel>
- case "orders":return <Orders {...props}/>
- case "tickets":return <Tickets {...props}/>
- case "financePage":return <>
- <Stats items={s.revenue!.length?s.revenue!.map(x=>[x.currency,money(x.total,x.currency)]):[["total","—"]]}/>
- <Panel title="daily"><Table heads={["time","currency","amount"]} rows={s.daily!.map(d=>[d.day,d.currency,money(d.total,d.currency)])}/></Panel>
- <Panel title="transactions"><Table heads={["order","trace","amount","status","time"]} rows={s.payments!.map(o=>[fmtID(o.oid),o.reference,money(o.amount,o.currency),t(o.status),date(o.created)])}/></Panel><Ledger s={s}/></>
- case "nodes":return <>
- <Panel title="health" tools={can("tech")&&<Button onClick={()=>ask({action:"node",title:"enroll",hint:t("enrollHint"),fields:[["name","name"],["group","group","default"],pass]})}><Plus/>{t("enroll")}</Button>}>
- {s.nodes!.map(n=><article className="node" key={n.id}><div className="between"><h3>{n.name} · {n.group_name}</h3><Badge label={health(n)}/></div>
- <div className="facts"><div><small>{t("heartbeat")}</small>{date(n.heartbeat)}</div>
- <div><small>{t("probe")} · {date(n.checked)}</small>{t(n.observed?n.reachable?"normal":"down":"unknown")}</div>
- <div><small>{t("sync")}</small>v{n.applied} / v{n.revision}</div><div><small>{t("used")}</small>{dataSize(n.mib)} · {n.pending}</div></div>
- {can("tech")&&!n.revoked&&<div className="actions">
- <Button variant="outline" disabled={!n.fresh||n.maintenance} onClick={()=>ask({title:"sample",action:"sample",hint:n.name,data:{id:n.id},fields:[["uid","UID",s.services?.[0]?.uid??1,"number"],["amount","MiB",256,"number"]]})}>{t("sample")}</Button>
- <Button variant="outline" onClick={()=>ask({title:"reconfigure",action:"reconfigure",data:{id:n.id},fields:[["group","group",n.group_name]],hint:n.name})}>{t("reconfigure")}</Button>
- <Button variant="outline" onClick={()=>ask({action:"maintenance",title:n.maintenance?"resume":"maintenance",data:{id:n.id,enabled:!n.maintenance},hint:n.name})}>{t(n.maintenance?"resume":"maintenance")}</Button>
- {n.name!=="Local 01"&&<Button variant="danger" onClick={()=>ask({action:"revoke",title:"revoke",fields:[pass],data:{id:n.id},hint:n.name})}>{t("revoke")}</Button>}</div>}
- </article>)}</Panel>
- <Panel title="devices"><Table heads={["UID","plan","group","used","expires"]} rows={s.services?.map(v=>[v.uid,bilingual(v.name,v.en),v.group_name,dataSize(v.used),date(v.ends)])??[]}/></Panel></>
- case "marketing":return <><Panel title="coupon" tools={can("ops")&&<Button onClick={()=>ask({title:"create",action:"coupon",fields:[["code","coupon"],["amount","discount",10,"number"],["remaining","count",100,"number"]]})}>{t("create")}</Button>}>
- <Table heads={["coupon","discount","count","expires","status","action"]} rows={s.coupons!.map(c=>[c.code,c.discount,c.remaining,date(c.expires),<Badge label={c.active?"active":"paused"}/>,can("ops")&&<Button variant="outline" onClick={()=>ask({action:"toggleCoupon",title:"toggleCoupon",data:{code:c.code,enabled:!c.active},hint:c.code})}>{t("toggle")}</Button>])}/></Panel>
- <Panel title="campaign"><p>{t("marketingOpt")}</p>{can("ops")&&<Button onClick={()=>ask({title:"campaign",action:"campaign",fields:[["text","noticeText","","textarea"],["en","noticeEn","","textarea"]],after:result=>ask({title:"done",action:"",hint:t("count")+" · "+result.count})})}>{t("campaign")}</Button>}</Panel></>
- case "site":return <><Panel title="brand" tools={<Button onClick={()=>ask({title:"site",action:"settings",fields:[
- ["name","siteName",brand.name],["color","color",brand.color,"color"],["zone","zone",brand.timezone],["contact","contactName",brand.contact,"email"],["notice","noticeText",brand.notice,"textarea"],["noticeEn","noticeEn",brand.notice_en,"textarea"],["guide","guideText",brand.guide,"textarea"],["guideEn","guideEn",brand.guide_en,"textarea"],["link","link",brand.link,"url"]]})}>{t("edit")}</Button>}>
- <h3>{brand.name}</h3><p>{brand.contact} · {brand.timezone} · {brand.color}</p><p>{brand.notice}</p><p>{brand.notice_en}</p></Panel>
- <Panel title="management">{sets.map(([k,v])=><div className="line" key={k}><b>{t(k)}</b><Badge label={v?"active":"paused"}/><Button variant="outline" onClick={()=>ask({title:k,action:k,hint:t(v?"suspend":"resume"),data:{enabled:!v},fields:[pass]})}>{t(v?"suspend":"resume")}</Button></div>)}</Panel></>
- case "team":return <Panel title="team" tools={<Button onClick={()=>ask({title:"member",action:"staff",hint:t("staffHint"),fields:[["email","email","","email"],["role","role","ops",["ops","finance","support","tech","audit"]],["secret","staffPass","","password"],pass]})}>{t("member")}</Button>}>
- <Table heads={["email","role","status","action"]} rows={s.staff!.map(v=>[v.email,t(v.role),t(v.suspended?"paused":"active"),v.role!=="owner"&&<Button variant="outline" onClick={()=>ask({title:"disableStaff",action:"disableStaff",hint:v.email,data:{id:v.id,enabled:!v.suspended},fields:[pass]})}>{t(v.suspended?"resume":"suspend")}</Button>])}/></Panel>
- case "activity":return <Panel title="activity"><Table heads={["time","actor","action","target","trace"]} rows={s.audit!.map(v=>[date(v.created),v.actor,t(v.action),v.target,v.trace])}/></Panel>
- case "system":return <><Panel title="license" tools={<Button variant="outline" onClick={()=>ask({title:"license",action:"license",fields:[["kind","status",sys!.license,["sandbox","offline","expired","invalid"]],pass]})}>{t("edit")}</Button>}><Badge label={sys!.license==="invalid"?"invalidLicense":sys!.license==="offline"?"unreachable":sys!.license}/></Panel>
- <Panel title="database"><h3>PostgreSQL {sys!.dbversion}</h3><p>{(sys!.bytes/1048576).toFixed(1)} MiB</p><p>{t("guideBackup")}</p><Button variant="outline" onClick={()=>download("diagnostics",{time:s.time,system:s.system,nodes:s.nodes!.map(n=>({fresh:n.fresh,applied:n.applied,observed:n.observed,pending:n.pending}))})}>{t("diagnostics")}</Button></Panel></>
- default:{
- const pending=s.orders?.filter(o=>o.status==="processing").length??0
- const items:[string,number][]=[["nodes",s.nodes?.filter(n=>health(n)!=="normal").length??0],["orders",pending],["tickets",s.tickets?.filter(x=>x.status==="open").length??0]]
- const stats:[string,string|number][]=[]
- if(s.accounts)stats.push(["customers",s.customers!])
- if(s.revenue)stats.push(["total",s.revenue.map(v=>money(v.total,v.currency)).join(" / ")||"—"])
- if(s.nodes)stats.push(["health",s.nodes.filter(n=>health(n)==="normal").length+" / "+s.nodes.length])
- if(s.tickets)stats.push(["tickets",s.tickets.length])
- const checks:[string,boolean][]=[["account",s.me![0].mfa],["site",brand.payments],["nodes",!!s.nodes?.some(n=>health(n)==="normal")],["plans",s.plans.some(p=>p.active)],["orders",!!s.orders?.some(o=>o.status==="paid")]]
- return <><Stats items={stats}/><div className="cols">
- <Panel title="todo">{items.filter(([,n])=>n>0).map(([k,n])=><button className="line" key={k} onClick={()=>go(k)}>{t(k)}<b>{n}</b><ArrowRight/></button>)}{items.every(([,n])=>!n)&&<p className="calm"><Check/>{t("normal")}</p>}</Panel>
- {sys&&<Panel title="checklist">{checks.map(([k,v])=><button key={k} className="line" onClick={()=>go(k)}><b>{t(k)}</b><Badge label={v?"done":"notReady"}/></button>)}</Panel>}</div>
- {s.orders&&<Orders {...props} brief/>}</>
- }
- }
+const currencies: Field = ["currency", "currency", "CNY", ["CNY", "USD"]];
+function Admin(props: PageProps) {
+  const { s, ask, page, go } = props;
+  const [search, find] = useState("");
+  const role = s.me![0].role,
+    can = (...roles: string[]) => role === "owner" || roles.includes(role);
+  const brand = s.settings[0],
+    sys = s.system?.[0];
+  const addPlan = (p?: Plan) =>
+    ask({
+      title: p ? "edit" : "create",
+      action: "plan",
+      data: { id: p?.id ?? 0, revision: p?.revision ?? 0 },
+      fields: [
+        ["name", "cn", p?.name],
+        ["en", "en", p?.en],
+        ["price", "cents", p?.price ?? 2500, "number"],
+        ["currency", "currency", p?.currency ?? "CNY", ["CNY", "USD"]],
+        ["months", "months", p?.months ?? 1, "number"],
+        ["quota", "quota", p?.quota ?? 102400, "number"],
+        ["devices", "devicesN", p?.devices ?? 3, "number"],
+        ["speed", "speed", p?.speed ?? 100, "number"],
+        ["group", "group", p?.group_name ?? "default"],
+        ...(!p ? [["addon", "additional", false, "checkbox"] as Field] : []),
+      ],
+    });
+  const sets: [string, boolean][] = [
+    ["registration", brand.registration],
+    ["payments", brand.payments],
+  ];
+  switch (page) {
+    case "account":
+      return <Account {...props} />;
+    case "people":
+      return (
+        <Panel
+          title="people"
+          tools={
+            <input
+              aria-label={t("search")}
+              placeholder={t("search")}
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
+          }
+        >
+          <Table
+            heads={["UID", "email", "tag", "status", "plan", "used", "action"]}
+            rows={s
+              .accounts!.filter((u) =>
+                [u.email, u.id, u.tag]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
+              )
+              .map((u) => {
+                const a = s.services!.find((x) => x.uid === u.id);
+                return [
+                  u.id,
+                  <>
+                    {u.email}
+                    {u.closure_requested && <small>{t("closure")}</small>}
+                  </>,
+                  u.tag,
+                  <Badge label={u.suspended ? "paused" : "normal"} />,
+                  a ? bilingual(a.name, a.en) : "—",
+                  a ? dataSize(a.used) : "—",
+                  <div className="actions">
+                    {can("ops") && (
+                      <>
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            ask({
+                              action: "tag",
+                              title: "tag",
+                              fields: [["note", "tag", u.tag]],
+                              data: { id: u.id },
+                              hint: u.email,
+                            })
+                          }
+                        >
+                          {t("tag")}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            ask({
+                              action: "suspend",
+                              title: u.suspended ? "resume" : "suspend",
+                              hint: u.email,
+                              data: { id: u.id, enabled: !u.suspended },
+                              fields: [reason],
+                            })
+                          }
+                        >
+                          {t(u.suspended ? "resume" : "suspend")}
+                        </Button>
+                      </>
+                    )}
+                    {can("finance") && (
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          ask({
+                            action: "credit",
+                            title: "credit",
+                            hint: u.email,
+                            data: { id: u.id },
+                            fields: [amount, currencies, reason, pass],
+                          })
+                        }
+                      >
+                        {t("credit")}
+                      </Button>
+                    )}
+                  </div>,
+                ];
+              })}
+          />
+        </Panel>
+      );
+    case "plans":
+      return (
+        <Panel
+          title="plans"
+          tools={
+            can("ops") && (
+              <Button onClick={() => addPlan()}>
+                <Plus />
+                {t("create")}
+              </Button>
+            )
+          }
+        >
+          <Table
+            heads={[
+              "plan",
+              "price",
+              "months",
+              "quota",
+              "devicesN",
+              "group",
+              "status",
+              "action",
+            ]}
+            rows={s.plans.map((p) => [
+              <>
+                <b>{p.name}</b>
+                <small>{p.en}</small>
+              </>,
+              money(p.price, p.currency),
+              p.addon ? t("pack") : p.months,
+              dataSize(p.quota),
+              p.devices,
+              p.group_name,
+              <Badge label={p.active ? "onSale" : "offSale"} />,
+              can("ops") && (
+                <div className="actions">
+                  <Button variant="outline" onClick={() => addPlan(p)}>
+                    {t("edit")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      ask({
+                        action: "publish",
+                        title: p.active ? "unpublish" : "publish",
+                        hint: p.name,
+                        data: { id: p.id, enabled: !p.active },
+                      })
+                    }
+                  >
+                    {t(p.active ? "unpublish" : "publish")}
+                  </Button>
+                </div>
+              ),
+            ])}
+          />
+        </Panel>
+      );
+    case "orders":
+      return <Orders {...props} />;
+    case "tickets":
+      return (
+        <>
+          <Tickets {...props} />
+          <Panel
+            title="help"
+            tools={
+              <Button
+                onClick={() =>
+                  ask({
+                    title: "article",
+                    action: "article",
+                    fields: [
+                      ["name", "cn"],
+                      ["en", "en"],
+                      ["text", "guideText", "", "textarea"],
+                      ["guideEn", "guideEn", "", "textarea"],
+                    ],
+                  })
+                }
+              >
+                {t("article")}
+              </Button>
+            }
+          >
+            {s.articles?.map((a) => (
+              <div key={a.id} className="line">
+                <span>
+                  {a.name} · {a.en}
+                </span>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: a.active ? "unpublish" : "publish",
+                      action: "articleState",
+                      data: { id: a.id, enabled: !a.active },
+                      hint: a.name,
+                    })
+                  }
+                >
+                  {t(a.active ? "unpublish" : "publish")}
+                </Button>
+              </div>
+            ))}
+          </Panel>
+        </>
+      );
+    case "financePage":
+      return (
+        <>
+          <Stats
+            items={
+              s.revenue!.length
+                ? s.revenue!.map((x) => [
+                    x.currency,
+                    money(x.total, x.currency),
+                  ])
+                : [["total", "—"]]
+            }
+          />
+          <Panel title="daily">
+            <Table
+              heads={["time", "currency", "amount"]}
+              rows={s.daily!.map((d) => [
+                d.day,
+                d.currency,
+                money(d.total, d.currency),
+              ])}
+            />
+          </Panel>
+          <Panel title="transactions">
+            <Table
+              heads={["order", "trace", "amount", "status", "time"]}
+              rows={s.payments!.map((o) => [
+                fmtID(o.oid),
+                o.reference,
+                money(o.amount, o.currency),
+                t(o.status === "review" ? "needsReview" : o.status),
+                <>
+                  {date(o.created)}
+                  {o.status === "review" && can("finance") && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "reverse",
+                          action: "reverse",
+                          fields: [reason, pass],
+                          hint: o.reference,
+                          data: { id: o.oid },
+                        })
+                      }
+                    >
+                      {t("reverse")}
+                    </Button>
+                  )}
+                </>,
+              ])}
+            />
+          </Panel>
+          <Ledger s={s} />
+        </>
+      );
+    case "nodes":
+      return (
+        <>
+          <Panel
+            title="health"
+            tools={
+              can("tech") && (
+                <Button
+                  onClick={() =>
+                    ask({
+                      action: "node",
+                      title: "enroll",
+                      hint: t("enrollHint"),
+                      fields: [
+                        ["name", "name"],
+                        ["group", "group", "default"],
+                        pass,
+                      ],
+                    })
+                  }
+                >
+                  <Plus />
+                  {t("enroll")}
+                </Button>
+              )
+            }
+          >
+            {s.nodes!.map((n) => (
+              <article className="node" key={n.id}>
+                <div className="between">
+                  <h3>
+                    {n.name} · {n.group_name}
+                  </h3>
+                  <Badge label={health(n)} />
+                </div>
+                <div className="facts">
+                  <div>
+                    <small>{t("heartbeat")}</small>
+                    {date(n.heartbeat)}
+                  </div>
+                  <div>
+                    <small>
+                      {t("probe")} · {date(n.checked)}
+                    </small>
+                    {t(
+                      n.observed
+                        ? n.reachable
+                          ? "normal"
+                          : "down"
+                        : "unknown",
+                    )}
+                  </div>
+                  <div>
+                    <small>{t("sync")}</small>v{n.applied} / v{n.revision}
+                  </div>
+                  <div>
+                    <small>{t("used")}</small>
+                    {dataSize(n.mib)} · {n.pending}
+                  </div>
+                </div>
+                {can("tech") && !n.revoked && (
+                  <div className="actions">
+                    <Button
+                      variant="outline"
+                      disabled={!n.fresh || n.maintenance}
+                      onClick={() =>
+                        ask({
+                          title: "sample",
+                          action: "sample",
+                          hint: n.name,
+                          data: { id: n.id },
+                          fields: [
+                            ["uid", "UID", s.services?.[0]?.uid ?? 1, "number"],
+                            ["amount", "MiB", 256, "number"],
+                          ],
+                        })
+                      }
+                    >
+                      {t("sample")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "reconfigure",
+                          action: "reconfigure",
+                          data: { id: n.id },
+                          fields: [["group", "group", n.group_name]],
+                          hint: n.name,
+                        })
+                      }
+                    >
+                      {t("reconfigure")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          action: "maintenance",
+                          title: n.maintenance ? "resume" : "maintenance",
+                          data: { id: n.id, enabled: !n.maintenance },
+                          hint: n.name,
+                        })
+                      }
+                    >
+                      {t(n.maintenance ? "resume" : "maintenance")}
+                    </Button>
+                    {n.name !== "Local 01" && (
+                      <Button
+                        variant="danger"
+                        onClick={() =>
+                          ask({
+                            action: "revoke",
+                            title: "revoke",
+                            fields: [pass],
+                            data: { id: n.id },
+                            hint: n.name,
+                          })
+                        }
+                      >
+                        {t("revoke")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </Panel>
+          <Panel title="trends">
+            <Table
+              heads={["ID", "time", "samples", "heartbeat", "probe"]}
+              rows={s.trends!.map((v) => [
+                v.node,
+                v.day,
+                v.samples,
+                v.online + " / " + v.samples,
+                v.observed ? v.reachable + " / " + v.observed : t("unknown"),
+              ])}
+            />
+          </Panel>
+          <Panel title="alerts">
+            <Table
+              heads={["ID", "time", "resolved"]}
+              rows={s.alerts!.map((x) => [
+                x.node,
+                date(x.created),
+                date(x.resolved),
+              ])}
+            />
+          </Panel>
+          <Panel title="devices">
+            <Table
+              heads={["UID", "plan", "group", "used", "expires"]}
+              rows={
+                s.services?.map((v) => [
+                  v.uid,
+                  bilingual(v.name, v.en),
+                  v.group_name,
+                  dataSize(v.used),
+                  date(v.ends),
+                ]) ?? []
+              }
+            />
+          </Panel>
+        </>
+      );
+    case "marketing":
+      return (
+        <>
+          <Panel
+            title="coupon"
+            tools={
+              can("ops") && (
+                <Button
+                  onClick={() =>
+                    ask({
+                      title: "create",
+                      action: "coupon",
+                      fields: [
+                        ["code", "coupon"],
+                        ["amount", "discount", 10, "number"],
+                        ["remaining", "count", 100, "number"],
+                        ["days", "days", 30, "number"],
+                        ["enabled", "renewalOnly", false, "checkbox"],
+                      ],
+                    })
+                  }
+                >
+                  {t("create")}
+                </Button>
+              )
+            }
+          >
+            <Table
+              heads={[
+                "coupon",
+                "discount",
+                "count",
+                "expires",
+                "status",
+                "action",
+              ]}
+              rows={s.coupons!.map((c) => [
+                c.code + (c.renewal ? " · " + t("renewalOnly") : ""),
+                c.discount,
+                c.remaining,
+                date(c.expires),
+                <Badge label={c.active ? "active" : "paused"} />,
+                can("ops") && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      ask({
+                        action: "toggleCoupon",
+                        title: "toggleCoupon",
+                        data: { code: c.code, enabled: !c.active },
+                        hint: c.code,
+                      })
+                    }
+                  >
+                    {t("toggle")}
+                  </Button>
+                ),
+              ])}
+            />
+          </Panel>
+          <Panel title="campaign">
+            <p>{t("marketingOpt")}</p>
+            {can("ops") && (
+              <Button
+                onClick={() =>
+                  ask({
+                    title: "campaign",
+                    action: "campaign",
+                    fields: [
+                      ["text", "noticeText", "", "textarea"],
+                      ["en", "noticeEn", "", "textarea"],
+                    ],
+                    after: (result) =>
+                      ask({
+                        title: "done",
+                        action: "",
+                        hint: t("count") + " · " + result.count,
+                      }),
+                  })
+                }
+              >
+                {t("campaign")}
+              </Button>
+            )}
+          </Panel>
+        </>
+      );
+    case "site":
+      return (
+        <>
+          <Panel
+            title="brand"
+            tools={
+              <Button
+                onClick={() =>
+                  ask({
+                    title: "site",
+                    action: "settings",
+                    fields: [
+                      ["name", "siteName", brand.name],
+                      ["color", "color", brand.color, "color"],
+                      ["zone", "zone", brand.timezone],
+                      ["contact", "contactName", brand.contact, "email"],
+                      ["notice", "noticeText", brand.notice, "textarea"],
+                      ["noticeEn", "noticeEn", brand.notice_en, "textarea"],
+                      ["guide", "guideText", brand.guide, "textarea"],
+                      ["guideEn", "guideEn", brand.guide_en, "textarea"],
+                      ["link", "link", brand.link, "url"],
+                      ["policy", "policy", brand.policy, "textarea"],
+                      ["policyEn", "policyEn", brand.policy_en, "textarea"],
+                    ],
+                  })
+                }
+              >
+                {t("edit")}
+              </Button>
+            }
+          >
+            <h3>{brand.name}</h3>
+            <p>
+              {brand.contact} · {brand.timezone} · {brand.color}
+            </p>
+            <p>{brand.notice}</p>
+            <p>{brand.notice_en}</p>
+          </Panel>
+          <Panel title="management">
+            {sets.map(([k, v]) => (
+              <div className="line" key={k}>
+                <b>{t(k)}</b>
+                <Badge label={v ? "active" : "paused"} />
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: k,
+                      action: k,
+                      hint: t(v ? "suspend" : "resume"),
+                      data: { enabled: !v },
+                      fields: [pass],
+                    })
+                  }
+                >
+                  {t(v ? "suspend" : "resume")}
+                </Button>
+              </div>
+            ))}
+          </Panel>
+        </>
+      );
+    case "team":
+      return (
+        <Panel
+          title="team"
+          tools={
+            <Button
+              onClick={() =>
+                ask({
+                  title: "member",
+                  action: "staff",
+                  hint: t("staffHint"),
+                  fields: [
+                    ["email", "email", "", "email"],
+                    [
+                      "role",
+                      "role",
+                      "ops",
+                      ["ops", "finance", "support", "tech", "audit"],
+                    ],
+                    ["secret", "staffPass", "", "password"],
+                    pass,
+                  ],
+                })
+              }
+            >
+              {t("member")}
+            </Button>
+          }
+        >
+          <Table
+            heads={["email", "role", "status", "action"]}
+            rows={s.staff!.map((v) => [
+              v.email,
+              t(v.role),
+              t(v.suspended ? "paused" : "active"),
+              v.role !== "owner" && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: "disableStaff",
+                      action: "disableStaff",
+                      hint: v.email,
+                      data: { id: v.id, enabled: !v.suspended },
+                      fields: [pass],
+                    })
+                  }
+                >
+                  {t(v.suspended ? "resume" : "suspend")}
+                </Button>
+              ),
+            ])}
+          />
+        </Panel>
+      );
+    case "activity":
+      return (
+        <Panel title="activity">
+          <Table
+            heads={["time", "actor", "action", "target", "trace"]}
+            rows={s.audit!.map((v) => [
+              date(v.created),
+              v.actor,
+              t(v.action),
+              v.target,
+              v.trace,
+            ])}
+          />
+        </Panel>
+      );
+    case "system":
+      return (
+        <>
+          <Panel
+            title="license"
+            tools={
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask({
+                    title: "license",
+                    action: "license",
+                    fields: [
+                      [
+                        "kind",
+                        "status",
+                        sys!.license,
+                        ["sandbox", "offline", "expired", "invalid"],
+                      ],
+                      pass,
+                    ],
+                  })
+                }
+              >
+                {t("edit")}
+              </Button>
+            }
+          >
+            <Badge
+              label={
+                sys!.license === "invalid"
+                  ? "invalidLicense"
+                  : sys!.license === "offline"
+                    ? "unreachable"
+                    : sys!.license
+              }
+            />
+          </Panel>
+          {s.grant && (
+            <Panel
+              title="verifyGrant"
+              tools={
+                <Button
+                  onClick={() =>
+                    ask({
+                      title: "verifyGrant",
+                      action: "verifyGrant",
+                      hint: t("grantHint"),
+                      fields: [["token", "grantCode", "", "textarea"], pass],
+                    })
+                  }
+                >
+                  {t("verifyGrant")}
+                </Button>
+              }
+            >
+              <p>ID · {s.grant.instance}</p>
+              <Badge
+                label={
+                  s.grant.status === "invalid"
+                    ? "invalidLicense"
+                    : s.grant.status
+                }
+              />
+              {s.grant.expires > 0 && (
+                <p>{date(new Date(s.grant.expires * 1000).toISOString())}</p>
+              )}
+            </Panel>
+          )}
+          {s.backup && (
+            <Panel
+              title="backupNow"
+              tools={
+                <Button
+                  disabled={s.backup.state === "processing"}
+                  onClick={() =>
+                    ask({
+                      title: "backupNow",
+                      action: "backupNow",
+                      fields: [pass],
+                      hint: t("guideBackup"),
+                    })
+                  }
+                >
+                  {t("backupNow")}
+                </Button>
+              }
+            >
+              <Badge
+                label={
+                  s.backup.state === "processing"
+                    ? "backupWait"
+                    : s.backup.state
+                }
+              />
+              {s.backup.at && !s.backup.at.startsWith("0001") && (
+                <p>{date(s.backup.at)}</p>
+              )}
+            </Panel>
+          )}
+          <Panel title="database">
+            <h3>PostgreSQL {sys!.dbversion}</h3>
+            <p>{(sys!.bytes / 1048576).toFixed(1)} MiB</p>
+            <p>{t("guideBackup")}</p>
+            <Button
+              variant="outline"
+              onClick={() =>
+                download("diagnostics", {
+                  time: s.time,
+                  system: s.system,
+                  nodes: s.nodes!.map((n) => ({
+                    fresh: n.fresh,
+                    applied: n.applied,
+                    observed: n.observed,
+                    pending: n.pending,
+                  })),
+                })
+              }
+            >
+              {t("diagnostics")}
+            </Button>
+          </Panel>
+        </>
+      );
+    default: {
+      const pending =
+        s.orders?.filter((o) => o.status === "processing").length ?? 0;
+      const items: [string, number][] = [
+        ["nodes", s.nodes?.filter((n) => health(n) !== "normal").length ?? 0],
+        ["orders", pending],
+        [
+          "financePage",
+          s.payments?.filter((x) => x.status === "review").length ?? 0,
+        ],
+        ["tickets", s.tickets?.filter((x) => x.status === "open").length ?? 0],
+      ];
+      const stats: [string, string | number][] = [];
+      if (s.accounts) stats.push(["customers", s.customers!]);
+      if (s.revenue)
+        stats.push([
+          "total",
+          s.revenue.map((v) => money(v.total, v.currency)).join(" / ") || "—",
+        ]);
+      if (s.nodes)
+        stats.push([
+          "health",
+          s.nodes.filter((n) => health(n) === "normal").length +
+            " / " +
+            s.nodes.length,
+        ]);
+      if (s.tickets) stats.push(["tickets", s.tickets.length]);
+      const checks: [string, boolean][] = [
+        ["account", s.me![0].mfa],
+        ["site", brand.payments],
+        ["nodes", !!s.nodes?.some((n) => health(n) === "normal")],
+        ["plans", s.plans.some((p) => p.active)],
+        ["orders", !!s.orders?.some((o) => o.status === "paid")],
+        ["system", s.backup?.state === "done"],
+      ];
+      return (
+        <>
+          <Stats items={stats} />
+          <div className="cols">
+            <Panel title="todo">
+              {items
+                .filter(([, n]) => n > 0)
+                .map(([k, n]) => (
+                  <button className="line" key={k} onClick={() => go(k)}>
+                    {t(k)}
+                    <b>{n}</b>
+                    <ArrowRight />
+                  </button>
+                ))}
+              {items.every(([, n]) => !n) && (
+                <p className="calm">
+                  <Check />
+                  {t("normal")}
+                </p>
+              )}
+            </Panel>
+            {sys && (
+              <Panel title="checklist">
+                {checks.map(([k, v]) => (
+                  <button key={k} className="line" onClick={() => go(k)}>
+                    <b>{t(k)}</b>
+                    <Badge label={v ? "done" : "notReady"} />
+                  </button>
+                ))}
+              </Panel>
+            )}
+          </div>
+          {s.orders && <Orders {...props} brief />}
+        </>
+      );
+    }
+  }
 }
-mount(Admin,nav)
+mount(Admin, nav);

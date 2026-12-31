@@ -1,0 +1,57 @@
+name: xpanel-local
+services:
+  db:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_USER: xpanel
+      POSTGRES_PASSWORD: ${XP_PG:?generate local environment}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U xpanel"]
+      interval: 3s
+      retries: 20
+      timeout: 3s
+    volumes:
+      - db:/var/lib/postgresql/data
+  panel:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: x-panel-local:0.1
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:4290:4290"]
+    environment:
+      XP_LOCAL: "1"
+      XP_CONTAINER: "1"
+      XP_DB: postgres://xpanel:${XP_PG}@db:5432/xpanel?sslmode=disable&timezone=UTC
+      XP_ORIGIN: http://127.0.0.1:4290
+      XP_SETUP: ${XP_SETUP:?setup}
+      XP_NODE: ${XP_NODE:?node}
+      XP_PROBE: ${XP_PROBE:?probe}
+      XP_INBOX: /data/inbox.txt
+    volumes: ["mail:/data"]
+  node:
+    image: x-panel-local:0.1
+    pull_policy: never
+    command: ["node"]
+    network_mode: service:panel
+    environment:
+      XP_NODE: ${XP_NODE:?node}
+      XP_DATA: /data
+      XP_PORT: "4281"
+      XP_ORIGIN: http://127.0.0.1:4290
+    volumes: ["state:/data"]
+  probe:
+    image: x-panel-local:0.1
+    pull_policy: never
+    command: ["probe"]
+    network_mode: service:panel
+    environment:
+      XP_PROBE: ${XP_PROBE:?probe}
+      XP_PORT: "4281"
+      XP_ORIGIN: http://127.0.0.1:4290
+volumes:
+  db:
+  state:
+  mail:

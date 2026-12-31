@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-
 	"fmt"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ func (r *request) userCommand() M {
 	}
 	switch r.action {
 	case "order":
+		r.count("select id from accounts where id=$1 for update", u)
 		valid(len(f.Key) >= 12 && len(f.Key) <= 80)
 		var id, prior int64
 		err := r.row("select id,plan from orders where request_key=$1 and uid=$2", f.Key, u).Scan(&prior, &id)
@@ -34,20 +34,19 @@ func (r *request) userCommand() M {
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
 		require(r.count("select count(*) from nodes where group_name=$1 and enrolled and not revoked and not maintenance and running and heartbeat>now()-interval '45 seconds'", p.GroupName) > 0, 409, "offline")
-		require(r.count("select count(*) from periods p join orders o on p.oid=o.id where p.uid=$1 and not revoked and ends>now() and plan<>$2", u, f.ID) == 0, 409, "otherplan")
-		amount := p.Price
+		kind, amount, parent, cycle := r.quote(p)
 		coupon := strings.ToUpper(strings.TrimSpace(f.Coupon))
 		if coupon != "" {
 			var pct int64
-			err = r.row("update coupons set remaining=remaining-1 where active and code=$1 and remaining>0 and expires>now() returning discount", coupon).Scan(&pct)
+			err = r.row("update coupons set remaining=remaining-1 where active and code=$1 and remaining>0 and expires>now() and (not renewal or ($2::text='subscription' and exists(select 1 from active_service where uid=$3 and plan=$4))) returning discount", coupon, kind, u, f.ID).Scan(&pct)
 			if err == sql.ErrNoRows {
 				panic(failure{409, "coupon"})
 			}
 			check(err)
 			amount = discount(p.Price, pct)
 		}
-		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon)
- select $1,$2,id,to_jsonb(p),$3,currency,nullif($4,'') from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID)
+		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon,kind,parent,cycle)
+ select $1,$2,id,to_jsonb(p),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle)
 		return M{"id": id}
 	case "cancel":
 		require(r.exec("update orders set status='closed' where uid=$1 and id=$2 and status='pending'", u, f.ID) == 1, 409, "conflict")
@@ -87,16 +86,17 @@ func (r *request) settle(retry bool) M {
 	var uid, amount, months, plan int64
 	var status, currency string
 	var created time.Time
-	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan))
+	var kind string
+	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan,kind from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan, &kind))
 	allowed(retry || uid == r.me.ID)
 	r.count("select id from accounts where id=$1 for update", uid)
 	if !retry {
-		if status == "paid" || status == "processing" {
+		if status == "paid" || status == "processing" || status == "refunded" {
 			return M{"status": status}
 		}
 		require(status == "pending" && time.Since(created) < 30*time.Minute, 409, "closed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
-		require(r.count("select count(*) from periods p join orders o on p.oid=o.id where p.uid=$1 and not revoked and ends>now() and plan<>$2", uid, plan) == 0, 409, "otherplan")
+		r.validateTarget(f.ID, uid, plan, kind)
 		if r.action == "balance" {
 			require(r.balance(uid, currency) >= amount, 409, "funds")
 			r.ledger(uid, f.ID, "balance", -amount, currency, "")
@@ -105,25 +105,27 @@ func (r *request) settle(retry bool) M {
 			r.ledger(uid, f.ID, "payment", amount, currency, "")
 		}
 		r.exec("update orders set paid_at=now(),status='processing' where id=$1", f.ID)
-		if f.Kind == "delay" {
+		if f.Kind == "delay" && kind == "subscription" {
 			r.event(uid, "processing", fmt.Sprint(f.ID))
 			return M{"status": "processing"}
 		}
 	} else {
 		require(status == "processing", 409, "conflict")
 	}
-	require(r.count("select count(*) from periods p join orders o on p.oid=o.id where p.uid=$1 and not revoked and ends>now() and plan<>$2", uid, plan) == 0, 409, "otherplan")
-	var start time.Time
-	var anchor int
-	err := r.row("select ends,anchor_day from periods where uid=$1 and not revoked and ends>now() order by ends desc limit 1", uid).Scan(&start, &anchor)
-	if err == sql.ErrNoRows {
-		start = time.Now().UTC()
-		anchor = start.Day()
-	} else {
-		check(err)
+	r.validateTarget(f.ID, uid, plan, kind)
+	if kind == "subscription" {
+		var start time.Time
+		var anchor int
+		err := r.row("select ends,anchor_day from periods where uid=$1 and not revoked and ends>now() order by ends desc limit 1", uid).Scan(&start, &anchor)
+		if err == sql.ErrNoRows {
+			start = time.Now().UTC()
+			anchor = start.Day()
+		} else {
+			check(err)
+		}
+		end := nextMonth(start.UTC(), int(months), anchor)
+		r.exec("insert into periods(oid,uid,starts,ends,anchor_day) values($1,$2,$3,$4,$5)", f.ID, uid, start, end, anchor)
 	}
-	end := nextMonth(start.UTC(), int(months), anchor)
-	r.exec("insert into periods(oid,uid,starts,ends,anchor_day) values($1,$2,$3,$4,$5)", f.ID, uid, start, end, anchor)
 	r.exec("update orders set status='paid' where id=$1", f.ID)
 	r.exec(`insert into ledger(uid,oid,kind,amount,currency) select invited_by,$1,'reward',$2,$3 from accounts where id=$4 and invited_by is not null and $2::bigint>0`, f.ID, amount/20, currency, uid)
 	r.event(uid, "paid", fmt.Sprint(f.ID))
@@ -142,9 +144,10 @@ func (r *request) refund() {
 	require(status == "paid" || status == "processing", 409, "conflict")
 	r.count("select id from accounts where id=$1 for update", uid)
 	require(r.count("select count(*) from periods p join periods x on x.uid=p.uid and x.starts>=p.ends and not x.revoked where p.oid=$1", f.ID) == 0, 409, "later")
+	require(r.count("select count(*) from orders where parent=$1 and status='paid'", f.ID) == 0, 409, "later")
 	r.exec("update periods set revoked=true where oid=$1", f.ID)
 	r.exec("update orders set status='refunded' where id=$1", f.ID)
-	if r.exec("update transactions set status='refunded' where oid=$1", f.ID) > 0 {
+	if r.exec("update transactions set status='refunded' where oid=$1 and status='captured'", f.ID) > 0 {
 		r.ledger(uid, f.ID, "refund", -amount, currency, f.Note)
 	} else {
 		r.ledger(uid, f.ID, "return", amount, currency, f.Note)

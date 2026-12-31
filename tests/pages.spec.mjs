@@ -1,75 +1,96 @@
-import {test,expect} from "@playwright/test"
-import fs from "node:fs"
-import {createHmac} from "node:crypto"
-const {owner,secret,login}=JSON.parse(fs.readFileSync('.local/verify/browser.json','utf8'))
-function otp(secret){
- const bits=Array.from(secret,x=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(x).toString(2).padStart(5,'0')).join('')
- const k=Buffer.from(bits.match(/.{8}/g).map(x=>parseInt(x,2)))
- const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)))
- const mac=createHmac('sha1',k).update(counter).digest()
- return String((mac.readUInt32BE(mac[19]&15)&0x7fffffff)%1000000).padStart(6,'0')
+import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+import { createHmac } from "node:crypto";
+const { owner, secret, login } = JSON.parse(
+  fs.readFileSync(".local/verify/browser.json", "utf8"),
+);
+function otp(secret) {
+  const bits = Array.from(secret, (x) =>
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(x).toString(2).padStart(5, "0"),
+  ).join("");
+  const k = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", k).update(counter).digest();
+  return String(
+    (mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000,
+  ).padStart(6, "0");
 }
-for (const scope of ["user","admin"]){
- test(scope+" bilingual routes + layout",async({page})=>{
- const errors=[]
- page.on('pageerror',e=>errors.push(e.message))
- const admin=scope==="admin"
- const url=admin?"/admin":"/"
- const account=admin?owner:login
- await page.goto(url)
- await expect(page.locator("form")).toBeVisible()
- await page.screenshot({path:".local/signin.png"})
- await page.locator("[name=email]").fill(account.email)
- await page.locator("[name=password]").fill(account.password)
- if(admin)await page.locator("[name=code]").fill(otp(secret))
- await page.locator("form .primary").click()
- if(admin){
- await page.locator("nav,[role=alert]").first().waitFor()
- if(await page.locator("[role=alert]").count()){
- await page.waitForTimeout(31000)
- await page.locator("[name=code]").fill(otp(secret));await page.locator("form .primary").click()
- }}
- await expect(page.locator("nav")).toBeVisible()
- const size=await page.locator('nav button').count()
- expect(size).toBeGreaterThanOrEqual(admin?13:9)
- for(const language of ["zh-CN","en-US"]){
- if(await page.locator("html").getAttribute("lang")!==language){
- await page.locator(".tools button").first().click()
- await expect(page.locator("html")).toHaveAttribute("lang",language)
- }
- for (const width of [1440,768,360]){
- await page.setViewportSize({width,height:900})
- for(let i=0;i<size;i++){
- if(width<=900)await page.locator("button.toggle").click()
- const tab=page.locator("nav button").nth(i)
- const title=await tab.textContent()
- await tab.click()
- await expect(page.locator(".top h1")).toHaveText(title)
- await expect(page.locator(".canvas")).toBeVisible()
- const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)
- expect(overflow,title+" "+language+" "+width).toBeLessThanOrEqual(1)
- if(i===0&&width!==768)await page.screenshot({path:".local/"+scope+width+language+".png"})
- }
- }
- }
- await page.setViewportSize({width:1280,height:880})
- if(admin){
- await page.locator("nav button").nth(2).click()
- await page.locator(".panel>header .btn").first().click()
- await expect(page.getByRole("dialog")).toBeVisible()
- await page.locator("[name=name]").fill("双语测试")
- await page.locator("[name=en]").fill("UI test")
- await page.locator("footer button").click()
- await expect(page.getByRole("dialog")).toHaveCount(0)
- await expect(page.getByText("UI test").first()).toBeVisible()
- }else{
- await page.locator("nav button").nth(1).click()
- await page.locator(".plan button:enabled").first().click()
- await page.locator("footer button").click()
- await expect(page.locator(".orderRow")).not.toHaveCount(0)
- await page.locator(".orderRow .primary").first().click();await page.locator("footer button").click()
- await expect(page.getByRole('dialog')).toHaveCount(0)
- }
- expect(errors).toEqual([])
- })
+for (const scope of ["user", "admin"]) {
+  test(scope + " bilingual routes + layout", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const admin = scope === "admin";
+    const url = admin ? "/admin" : "/";
+    const account = admin ? owner : login;
+    await page.goto(url);
+    await expect(page.locator("form")).toBeVisible();
+    await page.screenshot({ path: ".local/signin.png" });
+    await page.locator("[name=email]").fill(account.email);
+    await page.locator("[name=password]").fill(account.password);
+    if (admin) await page.locator("[name=code]").fill(otp(secret));
+    await page.locator("form .primary").click();
+    if (admin) {
+      await page.locator("nav,[role=alert]").first().waitFor();
+      if (await page.locator("[role=alert]").count()) {
+        await page.waitForTimeout(31000);
+        await page.locator("[name=code]").fill(otp(secret));
+        await page.locator("form .primary").click();
+      }
+    }
+    await expect(page.locator("nav")).toBeVisible();
+    const size = await page.locator("nav button").count();
+    expect(size).toBeGreaterThanOrEqual(admin ? 13 : 9);
+    for (const language of ["zh-CN", "en-US"]) {
+      if ((await page.locator("html").getAttribute("lang")) !== language) {
+        await page.locator(".tools button").first().click();
+        await expect(page.locator("html")).toHaveAttribute("lang", language);
+      }
+      for (const width of [1440, 768, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (let i = 0; i < size; i++) {
+          if (width <= 900) await page.locator("button.toggle").click();
+          const tab = page.locator("nav button").nth(i);
+          const title = await tab.textContent();
+          await tab.click();
+          await expect(page.locator(".top h1")).toHaveText(title);
+          await expect(page.locator(".canvas")).toBeVisible();
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          expect(
+            overflow,
+            title + " " + language + " " + width,
+          ).toBeLessThanOrEqual(1);
+          if (i === 0 && width !== 768)
+            await page.screenshot({
+              path: ".local/" + scope + width + language + ".png",
+            });
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 880 });
+    if (admin) {
+      await page.locator("nav button").nth(2).click();
+      await page.locator(".panel>header .btn").first().click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.locator("[name=name]").fill("双语测试");
+      await page.locator("[name=en]").fill("UI test");
+      await page.locator("footer button").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByText("UI test").first()).toBeVisible();
+    } else {
+      await page.locator("nav button").nth(1).click();
+      await page
+        .getByRole("button", { name: "Renew", exact: true })
+        .first()
+        .click();
+      await page.locator("footer button").click();
+      await expect(page.locator(".orderRow")).not.toHaveCount(0);
+      await page.locator(".orderRow .primary").first().click();
+      await page.locator("footer button").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  });
 }

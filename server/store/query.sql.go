@@ -26,7 +26,7 @@ func (q *Queries) AccountNotice(ctx context.Context, arg AccountNoticeParams) er
 }
 
 const activePlan = `-- name: ActivePlan :one
-SELECT id,name,en,price,currency,months,quota,devices,speed,group_name,active,revision
+SELECT id,name,en,price,currency,months,quota,devices,speed,group_name,active,revision,addon
 FROM plans WHERE id=$1 AND active FOR SHARE
 `
 
@@ -46,6 +46,7 @@ func (q *Queries) ActivePlan(ctx context.Context, id int64) (Plan, error) {
 		&i.GroupName,
 		&i.Active,
 		&i.Revision,
+		&i.Addon,
 	)
 	return i, err
 }

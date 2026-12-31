@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig.json
+!admin/**
+!frontend/**
+!shared/**
+!go.mod
+!go.sum
+!server/**
+!node/**
+!probe/**
+!deploy/Dockerfile

@@ -30,6 +30,9 @@ var schema string
 //go:embed migrations/002_usage.sql
 var usageSchema string
 
+//go:embed migrations/003_operations.sql
+var operationsSchema string
+
 type M = map[string]any
 type app struct {
 	db                          *sql.DB
@@ -47,6 +50,10 @@ type request struct {
 	session             string
 }
 type fields struct {
+	Days int
+
+	Addon, Accepted                                                                                                                                                                                         bool
+	Policy, PolicyEn, Attachment                                                                                                                                                                            string
 	ID, Amount, Price, Months, Quota, Devices, Speed, Revision, UID, Remaining, Node, Mib                                                                                                                   int64
 	Email, Password, Code, Secret, Role, Name, En, Lang, Currency, Group, Key, Ref, Coupon, Text, Note, Zone, Color, Contact, Link, Guide, GuideEn, Notice, NoticeEn, Kind, Token, Batch, Happened, Purpose string
 	Enabled, Internal, Marketing, Running, Reachable                                                                                                                                                        bool
@@ -248,6 +255,11 @@ func (a *app) upkeep(ctx context.Context) {
 		case <-ticker.C:
 			c, cancel := context.WithTimeout(ctx, 10*time.Second)
 			for _, stmt := range []string{
+
+				`insert into observations select id,date_trunc('minute',now()),heartbeat>now()-interval '45 seconds',case when checked>now()-interval '45 seconds' then reachable end from nodes where enrolled and not revoked on conflict do nothing`,
+				`delete from observations where slot<now()-interval '30 days'`,
+				`INSERT INTO alerts(node) SELECT id FROM nodes WHERE enrolled AND NOT revoked AND NOT maintenance AND expires<now()-interval '1 minute' AND (heartbeat IS NULL OR heartbeat<now()-interval '45 seconds' OR NOT running OR (checked>now()-interval '45 seconds' AND NOT reachable)) ON CONFLICT DO NOTHING`,
+				`UPDATE alerts a SET resolved=now() FROM nodes n WHERE a.node=n.id AND resolved IS NULL AND (n.revoked OR (n.running AND n.heartbeat>now()-interval '45 seconds' AND n.reachable AND n.checked>now()-interval '45 seconds'))`,
 				"delete from sessions where expires<=now()", "delete from mailbox where expires<=now()",
 				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon)
   UPDATE coupons SET remaining=remaining+x.n FROM (SELECT coupon,count(*) n FROM old GROUP BY coupon) x WHERE code=x.coupon`,
@@ -276,7 +288,7 @@ func main() {
 	if len(a.agent) < 32 || len(a.setup) < 32 || len(a.probe) < 32 || !strings.HasPrefix(a.origin, "http://127.0.0.1:") {
 		log.Fatal("invalid local configuration")
 	}
-	if _, err = db.Exec(schema + "\n" + usageSchema); err != nil {
+	if _, err = db.Exec(schema + "\n" + usageSchema + "\n" + operationsSchema); err != nil {
 		log.Fatal("migration failed ", err)
 	}
 	_, err = db.Exec("INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
@@ -284,7 +296,7 @@ func main() {
 	go a.upkeep(ctx)
 	addr := strings.TrimPrefix(a.origin, "http://")
 	if os.Getenv("XP_CONTAINER") == "1" {
-		addr = ":4280"
+		addr = ":4290"
 	}
 	srv := http.Server{Addr: addr, Handler: a.router(), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	go func() {

@@ -7,7 +7,7 @@ WHERE s.digest=$1 AND s.area=$2 AND s.expires>now();
 INSERT INTO audit(actor,action,target,trace) VALUES($1,$2,$3,$4);
 
 -- name: ActivePlan :one
-SELECT id,name,en,price,currency,months,quota,devices,speed,group_name,active,revision
+SELECT id,name,en,price,currency,months,quota,devices,speed,group_name,active,revision,addon
 FROM plans WHERE id=$1 AND active FOR SHARE;
 
 -- name: AccountNotice :exec

@@ -1,31 +1,36 @@
 package main
 
-import "time"
+import (
+	"os"
+	"path/filepath"
+	"time"
+)
 
 func (r *request) snapshot() M {
 	uid := r.me.ID
 	d := M{"setup": r.count("select count(*) from accounts where role='owner'") == 0,
-		"settings": r.list("select name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
+		"settings": r.list("select policy,policy_en,name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
 		"plans":    r.list("select * from plans where active order by price limit 100"),
 		"time":     time.Now().UTC()}
 	if uid == 0 {
 		return d
 	}
 	raw, _ := r.c.Cookie("xp_" + r.area)
-	d["me"] = r.list("select a.id,email,role,suspended,lang,zone,marketing,mfa<>'' as mfa, a.created from accounts a where id=$1", uid)
-	d["sessions"] = r.list("select created,expires,digest=$1 as current from sessions where uid=$2 and expires>now() order by created desc limit 30", hash(raw), uid)
+	d["me"] = r.list("select a.id,closure_requested,email,role,suspended,lang,zone,marketing,mfa<>'' as mfa, a.created from accounts a where id=$1", uid)
+	d["sessions"] = r.list("select sid,created,expires,digest=$1 as current from sessions where uid=$2 and expires>now() order by created desc limit 30", hash(raw), uid)
 	d["events"] = r.list("select id,kind,message,created from events where uid=$1 order by id desc limit 100", uid)
 	admin := r.area == "admin"
+	d["articles"] = r.list("select * from articles where active or $1 order by id desc limit 100", admin && r.can("support ops"))
 	if !admin || r.can("support") {
-		d["tickets"] = r.list(`select t.*, (select json_agg(x order by x.id) from (select r.id,r.body,r.internal,r.created,a.role from replies r join accounts a on a.id=r.uid where r.ticket=t.id and ($1 or not internal) order by r.id desc limit 100) x) as replies from tickets t where $1 or uid=$2 order by updated desc limit 100`, admin, uid)
+		d["tickets"] = r.list(`select t.*, (select json_agg(x order by x.id) from (select r.id,r.body,r.attachment,r.internal,r.created,a.role from replies r join accounts a on a.id=r.uid where r.ticket=t.id and ($1 or not internal) order by r.id desc limit 100) x) as replies from tickets t where $1 or uid=$2 order by updated desc limit 100`, admin, uid)
 	}
 	if !admin || r.can("finance support audit") {
-		d["orders"] = r.list("select id,uid,snapshot,amount,currency,status,created,paid_at,coupon from orders where $1 or uid=$2 order by id desc limit 200", admin, uid)
+		d["orders"] = r.list("select id,kind,uid,snapshot,amount,currency,status,created,paid_at,coupon from orders where $1 or uid=$2 order by id desc limit 200", admin, uid)
 	}
 	if !admin || r.can("finance audit") {
 		d["ledger"] = r.list("select id,uid,oid,kind,amount,currency,created,case when $1 then note else '' end as note from ledger where $1 or uid=$2 order by id desc limit 200", admin, uid)
 	}
-	if !admin || r.can("ops support tech finance") {
+	if !admin || r.can("ops support tech finance audit") {
 		d["services"] = r.list("select * from active_service where $1 or uid=$2 order by uid limit 200", admin, uid)
 	}
 	if !admin {
@@ -37,7 +42,7 @@ func (r *request) snapshot() M {
 		return d
 	}
 	if r.can("ops finance support audit") {
-		d["accounts"] = r.list("select id,email,tag,suspended,created,role from accounts where role='user' order by id desc limit 200")
+		d["accounts"] = r.list("select id,closure_requested,email,tag,suspended,created,role from accounts where role='user' order by id desc limit 200")
 		d["customers"] = r.count("select count(*) from accounts where role='user'")
 	}
 	if r.can("ops audit") {
@@ -46,10 +51,12 @@ func (r *request) snapshot() M {
 	}
 	if r.can("finance audit") {
 		d["payments"] = r.list("select * from transactions order by created desc limit 200")
-		d["revenue"] = r.list("select currency,sum(amount) total from ledger where kind in ('payment','refund') group by currency")
-		d["daily"] = r.list("select date(created at time zone (select timezone from settings)) AS day,currency,sum(amount) total from ledger where kind in ('payment','refund') group by 1,2 order by 1 desc limit 62")
+		d["revenue"] = r.list("select currency,sum(amount) total from ledger where kind in ('payment','refund','extra','reverse') group by currency")
+		d["daily"] = r.list("select date(created at time zone (select timezone from settings)) AS day,currency,sum(amount) total from ledger where kind in ('payment','refund','extra','reverse') group by 1,2 order by 1 desc limit 62")
 	}
 	if r.can("tech audit") {
+		d["trends"] = r.list("select node,date(slot) AS day,count(*) samples,count(*) filter(where online) online,count(*) filter(where reachable) reachable,count(reachable) observed from observations group by node,date(slot) order by 2 desc,1 limit 100")
+		d["alerts"] = r.list("select id,node,created,resolved from alerts order by id desc limit 100")
 		d["nodes"] = r.list(`select n.id,name,group_name,enrolled,maintenance,revoked,revision,applied,heartbeat,checked,reachable,running,last_error,
  coalesce(heartbeat>now()-interval '45 seconds',false) fresh,coalesce(checked>now()-interval '45 seconds',false) observed,
  (select count(*) from samples where node=n.id) pending,(select coalesce(sum(mib),0) from usage_batches where node=n.id) mib from nodes n order by id`)
@@ -59,6 +66,30 @@ func (r *request) snapshot() M {
 	}
 	if r.can("") {
 		d["staff"] = r.list("select id,email,role,suspended from accounts where role<>'user' order by id")
+		if jobs := os.Getenv("XP_JOBS"); jobs != "" {
+			state := "notReady"
+			var stamp time.Time
+			req, _ := os.ReadFile(filepath.Join(jobs, "requested"))
+			ack, _ := os.ReadFile(filepath.Join(jobs, "processed"))
+			if string(req) != string(ack) {
+				state = "processing"
+			} else if b, err := os.ReadFile(filepath.Join(jobs, "backup-status")); err == nil {
+				state = string(b)
+				if info, e := os.Stat(filepath.Join(jobs, "backup-status")); e == nil {
+					stamp = info.ModTime()
+				}
+			}
+			d["backup"] = M{"state": state, "at": stamp}
+		}
+		if localInstance() != "" {
+			var token string
+			check(r.row("select grant_token from settings").Scan(&token))
+			grant, status := localVerification(token)
+			if token == "" {
+				status = "notReady"
+			}
+			d["grant"] = M{"instance": localInstance(), "status": status, "expires": grant.Expires}
+		}
 		d["system"] = r.list("select license,current_setting('server_version') dbversion,pg_database_size(current_database()) bytes from settings")
 	}
 	return d

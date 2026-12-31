@@ -1,0 +1,160 @@
+// This tool is limited to the loopback-only PostgreSQL used by local.mjs.
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { Client } from "pg";
+const test = process.argv.includes("--test"),
+  fresh = process.argv.includes("--fresh"),
+  dir = resolve(
+    fresh ? ".local/first-run" : test ? ".local/verify" : ".local/work",
+  );
+const command = process.argv[2];
+const tables = [
+  "settings",
+  "accounts",
+  "plans",
+  "coupons",
+  "orders",
+  "transactions",
+  "ledger",
+  "periods",
+  "devices",
+  "credentials",
+  "tickets",
+  "replies",
+  "events",
+  "audit",
+  "nodes",
+  "usage_batches",
+  "reminders",
+  "samples",
+  "alerts",
+  "articles",
+  "observations",
+];
+const validName = /^xp-[0-9]{13}\.xpb$/;
+const name = command === "save" ? "xp-" + Date.now() + ".xpb" : process.argv[3];
+if (
+  !validName.test(name) ||
+  !["save", "verify", "restore-copy"].includes(command)
+)
+  throw Error("save | verify <file> | restore-copy <file>");
+const dest = resolve(dir, "backups");
+mkdirSync(dest, { recursive: true, mode: 0o700 });
+const path = resolve(dest, name),
+  keyPath = resolve(dir, "backup.key");
+if (command === "save" && !existsSync(keyPath))
+  writeFileSync(keyPath, randomBytes(32), { mode: 0o600, flag: "wx" });
+const key = readFileSync(keyPath);
+const options = {
+  host: "127.0.0.1",
+  port: fresh ? 55837 : test ? 55835 : 55830,
+  user: "xpanel",
+  password: readFileSync(resolve(dir, "pg.txt"), "utf8").trim(),
+  database: "postgres",
+  connectionTimeoutMillis: 5000,
+};
+async function connect(opt) {
+  const c = new Client(opt);
+  await c.connect();
+  return c;
+}
+async function snapshot() {
+  const c = await connect(options);
+  try {
+    await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const data = { version: 1, tables: {} };
+    for (const n of tables) {
+      const r = await c.query(
+        "SELECT row_to_json(t)::text AS item FROM " + n + " t",
+      );
+      data.tables[n] = r.rows.map((v) => v.item);
+    }
+    await c.query("COMMIT");
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const ciphertext = Buffer.concat([
+      cipher.update(JSON.stringify(data)),
+      cipher.final(),
+    ]);
+    writeFileSync(path, Buffer.concat([iv, cipher.getAuthTag(), ciphertext]), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    console.log(name);
+  } finally {
+    await c.end();
+  }
+}
+async function verify() {
+  const b = readFileSync(path);
+  const cipher = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12));
+  cipher.setAuthTag(b.subarray(12, 28));
+  const data = JSON.parse(
+    Buffer.concat([cipher.update(b.subarray(28)), cipher.final()]).toString(),
+  );
+  if (data.version !== 1 || tables.some((n) => !Array.isArray(data.tables[n])))
+    throw Error("Unsupported snapshot");
+  if (command === "verify") {
+    console.log("Verified / 校验通过", name);
+    return;
+  }
+  const database = "xp_restore_" + Date.now();
+  const original = await connect(options);
+  try {
+    await original.query("CREATE DATABASE " + database);
+  } finally {
+    await original.end();
+  }
+  const c = await connect({ ...options, database });
+  try {
+    await c.query("BEGIN");
+    for (const file of ["001_local", "002_usage", "003_operations"])
+      await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
+    await c.query("DELETE FROM settings");
+    for (const n of tables) {
+      const rows = data.tables[n];
+      const result = await c.query(
+        "INSERT INTO " +
+          n +
+          " OVERRIDING SYSTEM VALUE SELECT * FROM json_populate_recordset(NULL::" +
+          n +
+          ", $1::json)",
+        ["[" + rows.join(",") + "]"],
+      );
+      if (result.rowCount !== rows.length) throw Error("Count mismatch " + n);
+      if (
+        rows.length &&
+        Object.hasOwn(JSON.parse(rows[0]), "id") &&
+        n !== "settings"
+      )
+        await c.query(
+          "select setval(pg_get_serial_sequence('" +
+            n +
+            "','id'),max(id)) from " +
+            n,
+        );
+    }
+    for (const n of ["ledger", "orders", "periods", "usage_batches"]) {
+      const result = await c.query(
+        "SELECT row_to_json(t)::text AS item FROM " + n + " t",
+      );
+      if (
+        JSON.stringify(result.rows.map((x) => x.item).sort()) !==
+        JSON.stringify(data.tables[n].sort())
+      )
+        throw Error("Restore mismatch " + n);
+    }
+    await c.query("COMMIT");
+    console.log("Restored isolated copy / 已还原到独立数据库", database);
+  } finally {
+    await c.end();
+  }
+}
+try {
+  if (command === "save") await snapshot();
+  else await verify();
+} catch (err) {
+  console.error("Backup operation failed / 备份操作失败", err.code ?? err.name);
+  process.exitCode = 1;
+}

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
@@ -8,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 	"xpanel.local/shared/agent"
@@ -98,12 +102,29 @@ func main() {
 	}
 	srv := http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
-		if r.URL.Path != "/health" {
+		if r.URL.Path != "/health" && r.URL.Path != "/check" {
 			w.WriteHeader(404)
 			return
 		}
 		if s.Maintenance || time.Since(s.Seen) > 5*time.Minute {
 			w.WriteHeader(503)
+			return
+		}
+		if r.URL.Path == "/check" {
+			w.Header().Set("Cache-Control", "no-store")
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || r.Method != "POST" {
+				w.WriteHeader(403)
+				return
+			}
+			digest := sha256.Sum256([]byte(token))
+			for _, u := range s.Users {
+				if u.Credential != nil && u.Ends.After(time.Now()) && u.Remaining > 0 && subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(*u.Credential)) == 1 {
+					_ = json.NewEncoder(w).Encode(map[string]int64{"remaining": u.Remaining, "devices": u.Devices, "speed": u.Speed})
+					return
+				}
+			}
+			w.WriteHeader(403)
 			return
 		}
 		active := 0

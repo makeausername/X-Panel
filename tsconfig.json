@@ -1,11 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": [
-      "DOM",
-      "DOM.Iterable",
-      "ES2022"
-    ],
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "strict": true,
     "jsx": "react-jsx",
     "module": "ESNext",
@@ -14,15 +10,7 @@
     "skipLibCheck": true,
     "noUnusedLocals": true,
     "esModuleInterop": true,
-    "types": [
-      "vite/client",
-      "node"
-    ]
+    "types": ["vite/client", "node"]
   },
-  "include": [
-    "frontend",
-    "admin",
-    "shared",
-    "vite.config.ts"
-  ]
+  "include": ["frontend", "admin", "shared", "vite.config.ts"]
 }

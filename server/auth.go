@@ -7,6 +7,7 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"fmt"
+	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/argon2"
 	"net/mail"
@@ -15,6 +16,10 @@ import (
 	"time"
 )
 
+func validOTP(code, secret string) bool {
+	ok, err := totp.ValidateCustom(code, secret, time.Now(), totp.ValidateOpts{Period: 30, Skew: 0, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1})
+	return err == nil && ok
+}
 func password(raw, salt string) string {
 	return salt + ":" + hex.EncodeToString(argon2.IDKey([]byte(raw), []byte(salt), 2, 64*1024, 2, 32))
 }
@@ -65,7 +70,7 @@ func (r *request) command() M {
 			return M{"secret": secret}
 		}
 		valid(len(f.Password) >= 10 && len(f.Password) <= 256)
-		require(totp.Validate(f.Code, secret), 403, "otp")
+		require(validOTP(f.Code, secret), 403, "otp")
 		backup := random(12)
 		uid := r.count("insert into accounts(email,pass_hash,role,mfa,recovery,lang) values($1,$2,'owner',$3,$4,$5) returning id", addr, password(f.Password, random(16)), secret, hash(backup), language(f.Lang))
 		r.login(uid)
@@ -74,6 +79,7 @@ func (r *request) command() M {
 		allowed(r.area == "user" && (f.Purpose == "register" || f.Purpose == "reset"))
 		addr := email(f.Email)
 		code := random(5)
+		r.exec("select pg_advisory_xact_lock(10522)")
 		r.exec("delete from mailbox where email=$1 and purpose=$2", addr, f.Purpose)
 		r.exec("insert into mailbox(email,purpose,digest,expires) values($1,$2,$3,now()+interval '10 minutes')", addr, f.Purpose, hash(code))
 		// Local-only mailbox. Never return reset credentials to an unauthenticated browser.
@@ -92,8 +98,14 @@ func (r *request) command() M {
 			r.event(uid, "reset", "")
 			return nil
 		}
-		allowed(r.count("select count(*) from settings where registration") == 1)
+		allowed(r.count("select count(*) from settings where registration and exists(select 1 from accounts where role='owner')") == 1)
+		var policy string
+		check(r.row("select policy || policy_en from settings").Scan(&policy))
+		valid(policy == "" || f.Accepted)
 		uid := r.count(`insert into accounts(email,pass_hash,role,lang,invited_by) values($1,$2,'user',$3,(select id from accounts where role='user' and id=$4)) returning id`, addr, pass, language(f.Lang), f.UID)
+		if f.Accepted {
+			r.exec("update accounts set policy_accepted=now(),policy_version=$1 where id=$2", hash(policy), uid)
+		}
 		r.login(uid)
 		return nil
 	case "login":
@@ -108,7 +120,7 @@ func (r *request) command() M {
 			if backup != "" && hash(f.Code) == backup {
 				r.exec("update accounts set recovery='' where id=$1", uid)
 			} else {
-				require(secret != "" && step < now && totp.Validate(f.Code, secret), 403, "otp")
+				require(secret != "" && step < now && validOTP(f.Code, secret), 403, "otp")
 				r.exec("update accounts set last_step=$1 where id=$2", now, uid)
 			}
 		}
@@ -122,6 +134,12 @@ func (r *request) command() M {
 		_, err := time.LoadLocation(f.Zone)
 		valid(err == nil && f.Zone != "")
 		r.exec("update accounts set lang=$1,zone=$2,marketing=$3 where id=$4", language(f.Lang), f.Zone, f.Marketing, uid)
+	case "closure":
+		allowed(r.area == "user")
+		r.reauth()
+		r.exec("update accounts set closure_requested=$1 where id=$2", f.Enabled, uid)
+	case "forget":
+		valid(r.exec("delete from sessions where uid=$1 and sid=$2", uid, f.ID) == 1)
 	case "sessions":
 		r.reauth()
 		r.exec("delete from sessions where uid=$1", uid)
@@ -133,7 +151,7 @@ func (r *request) command() M {
 			check(err)
 			return M{"secret": key.Secret}
 		}
-		valid(len(f.Secret) == 32 && totp.Validate(f.Code, f.Secret))
+		valid(len(f.Secret) == 32 && validOTP(f.Code, f.Secret))
 		backup := random(12)
 		r.exec("update accounts set mfa=$1,recovery=$2 where id=$3", f.Secret, hash(backup), uid)
 		r.exec("delete from sessions where uid=$1", uid)
@@ -168,7 +186,8 @@ func (r *request) ticket() M {
 		status = "closed"
 	} else if r.action != "reopen" {
 		valid(len(strings.TrimSpace(f.Text)) > 0 && len(f.Text) <= 6000)
-		r.exec("insert into replies(ticket,uid,body,internal) values($1,$2,$3,$4)", id, r.me.ID, f.Text, f.Internal)
+		valid(len(f.Attachment) <= 8192 && !strings.ContainsRune(f.Attachment, 0))
+		r.exec("insert into replies(ticket,uid,body,internal,attachment) values($1,$2,$3,$4,$5)", id, r.me.ID, f.Text, f.Internal, f.Attachment)
 		if f.Internal {
 			return nil
 		}

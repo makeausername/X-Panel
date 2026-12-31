@@ -4,6 +4,8 @@ import (
 	"encoding/base32"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -15,6 +17,20 @@ var color = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 func (r *request) adminCommand() M {
 	f := r.in
 	switch r.action {
+	case "verifyGrant":
+		allowed(r.can(""))
+		r.reauth()
+		_, status := localVerification(f.Token)
+		require(status == "verified", 409, "invalidLicense")
+		r.exec("update settings set grant_token=$1,license='verified'", strings.TrimSpace(f.Token))
+	case "backupNow":
+		allowed(r.can(""))
+		r.reauth()
+		jobs := os.Getenv("XP_JOBS")
+		require(jobs != "", 409, "notReady")
+		check(os.WriteFile(filepath.Join(jobs, "requested"), []byte(r.trace), 0600))
+	case "extra", "reverse":
+		r.reconcile()
 	case "settings":
 		allowed(r.can(""))
 		valid(len(f.Name) > 0 && len(f.Name) < 80 && color.MatchString(f.Color))
@@ -24,7 +40,7 @@ func (r *request) adminCommand() M {
 			u, err := url.Parse(f.Link)
 			valid(err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil)
 		}
-		r.exec(`update settings set name=$1,color=$2,timezone=$3,contact=$4,notice=$5,notice_en=$6,guide=$7,guide_en=$8,link=$9`, f.Name, f.Color, f.Zone, f.Contact, f.Notice, f.NoticeEn, f.Guide, f.GuideEn, f.Link)
+		r.exec(`update settings set name=$1,color=$2,timezone=$3,contact=$4,notice=$5,notice_en=$6,guide=$7,guide_en=$8,link=$9,policy=$10,policy_en=$11`, f.Name, f.Color, f.Zone, f.Contact, f.Notice, f.NoticeEn, f.Guide, f.GuideEn, f.Link, f.Policy, f.PolicyEn)
 	case "registration", "payments", "license":
 		allowed(r.can(""))
 		r.reauth()
@@ -41,7 +57,7 @@ func (r *request) adminCommand() M {
 		allowed(r.can("ops"))
 		valid(f.Price > 0 && f.Price <= 100000000 && f.Name != "" && f.En != "" && (f.Currency == "CNY" || f.Currency == "USD") && (f.Months == 1 || f.Months == 3 || f.Months == 12) && f.Quota > 0 && f.Quota < 1e9 && f.Speed > 0 && f.Speed <= 1e6 && f.Devices > 0 && f.Devices <= 1000 && safeCode.MatchString(f.Group))
 		if f.ID == 0 {
-			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group)
+			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name,addon) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.Addon)
 			return M{"id": id}
 		}
 		require(r.exec("update plans set name=$1,en=$2,price=$3,currency=$4,months=$5,quota=$6,devices=$7,speed=$8,group_name=$9,revision=revision+1 where id=$10 and revision=$11", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.ID, f.Revision) == 1, 409, "changed")
@@ -61,8 +77,8 @@ func (r *request) adminCommand() M {
 		allowed(r.can(""))
 		r.reauth()
 		valid(strings.Contains(" ops finance support tech audit ", " "+f.Role+" ") && safeCode.MatchString(f.Role) && len(f.Secret) >= 10 && len(f.Secret) <= 256)
-		key := random(20)
-		secret := base32.StdEncoding.EncodeToString([]byte(key[:20]))
+		key := random(32)
+		secret := base32.StdEncoding.EncodeToString([]byte(key[:30]))
 		r.exec("insert into accounts(email,pass_hash,role,mfa,lang) values($1,$2,$3,$4,$5)", email(f.Email), password(f.Secret, random(16)), f.Role, secret, language(f.Lang))
 		return M{"secret": secret}
 	case "disableStaff":
@@ -84,10 +100,21 @@ func (r *request) adminCommand() M {
 		require(r.balance(f.ID, f.Currency)+f.Amount >= 0, 409, "funds")
 		r.ledger(f.ID, 0, "credit", f.Amount, f.Currency, f.Note)
 		r.event(f.ID, "credit", fmt.Sprint(f.Amount, " ", f.Currency))
+	case "article":
+		allowed(r.can("support ops"))
+		valid(f.Name != "" && f.En != "" && len(f.Name) < 180 && len(f.En) < 180 && f.Text != "" && f.GuideEn != "")
+		r.exec("insert into articles(name,en,body,body_en) values($1,$2,$3,$4)", f.Name, f.En, f.Text, f.GuideEn)
+	case "articleState":
+		allowed(r.can("support ops"))
+		valid(r.exec("update articles set active=$1 where id=$2", f.Enabled, f.ID) == 1)
 	case "coupon":
+		if f.Days == 0 {
+			f.Days = 30
+		}
+		valid(f.Days > 0 && f.Days <= 365)
 		allowed(r.can("ops"))
 		valid(safeCode.MatchString(f.Code) && f.Amount >= 1 && f.Amount <= 95 && f.Remaining > 0 && f.Remaining <= 100000)
-		r.exec("insert into coupons(code,discount,remaining,expires) values($1,$2,$3,now()+interval '30 days')", strings.ToUpper(f.Code), f.Amount, f.Remaining)
+		r.exec("insert into coupons(code,discount,remaining,expires,renewal) values($1,$2,$3,now()+make_interval(days=>$4),$5)", strings.ToUpper(f.Code), f.Amount, f.Remaining, f.Days, f.Enabled)
 	case "toggleCoupon":
 		allowed(r.can("ops"))
 		valid(r.exec("update coupons set active=$1 where code=$2", f.Enabled, f.Code) == 1)
@@ -113,9 +140,11 @@ func (r *request) adminCommand() M {
 			valid(r.exec("update nodes set group_name=$1,revision=revision+1 where id=$2 and not revoked", f.Group, f.ID) == 1)
 		case "revoke":
 			r.reauth()
+			require(r.count("select count(*) from samples where node=$1", f.ID) == 0, 409, "conflict")
 			valid(r.exec("update nodes set revoked=true where id=$1 and name<>'Local 01' and not revoked", f.ID) == 1)
 		}
 	case "sample":
+		require(r.count("select count(*) from samples where node=$1", f.ID) < 100, 409, "limit")
 		allowed(r.can("tech"))
 		valid(f.Amount > 0 && f.Amount < 1000000)
 		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join active_service s using(group_name) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.used<s.quota and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
