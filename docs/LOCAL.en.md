@@ -1,8 +1,8 @@
-# X-Panel 0.1.0 · Local quick start
+# X-Panel 0.2.0 · Local quick start
 
-[中文](../README.md) · [Test evidence and gaps in Chinese](LOCAL-STATUS.md)
+[中文](../README.md) · [Test evidence and gaps in Chinese](LOCAL-02.md)
 
-Use fictitious accounts and local data only. This build stores business records in PostgreSQL. Payments, email delivery, licensing and usage are simulated. Keep it on loopback. It cannot deliver real network service or accept real payments.
+Use fictitious accounts and local data only. This build stores business records in PostgreSQL. Payments, outbound delivery and license issuance are simulated. Usage includes test samples and bounded loopback transfers. Keep it on loopback. It cannot deliver real network service or accept real payments.
 
 ## Start the workspace
 
@@ -10,8 +10,7 @@ Tested on Windows x64 with Node.js 24.15.0, npm 11.12.1 and Go 1.26.4. From the 
 
 ```powershell
 npm ci
-npm run build
-npm run local
+npm run setup:local
 ```
 
 The launcher builds the Go services and runs a private PostgreSQL instance on port 55830. Use the exact URLs below. Keep the launcher running. Run `node deploy/stop.mjs` from another terminal to stop the instance without losing data. Restart with `npm run local`. Rebuild after web changes.
@@ -24,8 +23,12 @@ The launcher builds the Go services and runs a private PostgreSQL instance on po
 4. Order the plan and simulate payment. Check the active period and remaining quota. For delayed activation, retry fulfillment in Admin without paying again.
 5. In Admin, submit a usage sample for Local 01 with the customer's numeric ID. Refresh the portal after a few seconds. Renew and check that the expiry moves forward and used traffic stays unchanged.
 6. Optionally test a support ticket, refund, brand change or signed test license import. The file `.local/work/license.txt` is bound to this instance for 30 days from initial creation.
+7. Register a device and open Subscriptions. Choose the device, JSON or YAML and a node. Creating a profile rotates your account credential. Keep the file private. After about three seconds, test a 1 MiB transfer and check the metering history. Only the local test service accepts these profiles.
+8. Try gift cards, stock limits, refunds, ticket assignments, manual reviews, automated tasks and the brand preview. Mail and bot delivery stay in the local outbox. Cleanup removes delivered messages older than 30 days. Review the count before running it.
 
 ## Troubleshooting and recovery
+
+Run `node deploy/preflight.mjs --running` to check the running instance. Before upgrading, pause changes, save an encrypted backup, verify it and restore a copy. Keep the old build and a consistent offline copy of the old instance. Do not run an older binary on the upgraded database. If needed, stop the new build, preserve its data and check the pre-upgrade copy in isolation before switching back. Reconcile changes since the snapshot.
 
 Check [panel health](http://127.0.0.1:4280/health) and the launcher if the page is unavailable. Check the clocks on both devices if a one-time code fails. Wait for the next code before trying again. Verify the plan is published, simulated payments are enabled and the node belongs to the correct group.
 

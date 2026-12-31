@@ -1,4 +1,6 @@
-# X-Panel 0.1.0 本地交付记录
+# X-Panel 0.1.0 本地交付记录（归档）
+
+当前版本见 [0.2.0 本地验证记录](LOCAL-02.md)。本页保留旧版本当时的结果。
 
 [中文体验指南](../README.md) · [English quick start](LOCAL.en.md) · [完整清单](FEATURES.md) · [计划与阶段边界](ROADMAP.md) · [产品决策](PRD.md)
 

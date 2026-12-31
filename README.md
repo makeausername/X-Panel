@@ -1,6 +1,6 @@
-# X-Panel 本地体验版 0.1.0
+# X-Panel 本地体验版 0.2.0
 
-[English quick start](docs/LOCAL.en.md) · [本地验证记录与限制](docs/LOCAL-STATUS.md) · [产品需求](docs/PRD.md) · [功能清单](docs/FEATURES.md) · [开发计划](docs/ROADMAP.md)
+[English quick start](docs/LOCAL.en.md) · [本地验证记录与限制](docs/LOCAL-02.md) · [产品需求](docs/PRD.md) · [功能清单](docs/FEATURES.md) · [开发计划](docs/ROADMAP.md)
 
 面向自托管商家的双语用户中心、管理后台、节点与探针。当前交付对应阶段 A。账务和权益写入独立的本机 PostgreSQL，付款、邮箱、授权签发和节点用量均用于演练。仅限本机访问，请使用虚构资料，不要导入现网数据、接入公网或收取真实款项。
 
@@ -13,6 +13,8 @@
 3. 打开[用户中心](http://127.0.0.1:4280/)，用另一个测试邮箱注册。点「发送本地验证码」，从 `.local/work/inbox.txt` 读取该行最后一段，10 分钟内有效。文件仅保留最近一次发送的内容，不会发送真实邮件。
 4. 从「选购套餐」创建订单，在「订单账单」完成「模拟付款」。回到「我的服务」检查额度和到期时间。若选择了延迟开通，请在后台订单中重试开通，无需再次付款。
 5. 在后台「节点监控」找到 Local 01，使用刚购买服务的用户 UID 填报「模拟用量」。等待数秒刷新用户中心，再验证提前续费后到期时间顺延、已用额度保留。可继续试用工单、退款、优惠券、双语品牌设置和授权状态切换。
+6. 在用户中心登记设备，在「订阅中心」选择设备和 JSON 或 YAML，输入本机测试密码生成配置。每次生成会替换该账号的旧凭证。等待约 3 秒后点测试传输，接收本地生成的 1 MiB 文件。下一次上报后核对原始量、计费倍率与累计用量。配置仅供本机验证，请勿上传或粘贴到聊天。
+7. 试用后台分组、库存、礼品卡、工单指派、事件复核、双语品牌预览和任务中心。邮件与机器人投递记录只留在本机。手动执行清理任务会移除已送达超过 30 天的本机投递记录，请先查看预计数量。
 
 首次试用无需另行签发许可。需要测试离线导入时，在「系统维护」使用 `.local/work/license.txt` 的内容。测试文件绑定该实例，自首次生成起有效 30 天。
 
@@ -22,11 +24,10 @@
 
 ```powershell
 npm ci
-npm run build
-npm run local
+npm run setup:local
 ```
 
-启动器编译面板、节点及探针，并在本机启动 PostgreSQL 17。保留启动进程。在另一个终端执行 `node deploy/stop.mjs` 停止整组进程，保留数据。之后运行 `npm run local` 即可继续。不要在同一目录重复启动同一实例。
+已有 0.1 体验库时先按[升级与恢复](docs/LOCAL-02.md#upgrade)保留备份。启动器编译面板、节点及探针，并在本机启动 PostgreSQL 17。保留启动进程。在另一个终端执行 `node deploy/stop.mjs` 停止整组进程，保留数据。之后运行 `npm run local` 即可继续。不要在同一目录重复启动同一实例。
 
 | 用途 | 目录 | 面板 / 节点 / PostgreSQL 端口 |
 | --- | --- | --- |
@@ -36,7 +37,7 @@ npm run local
 
 - 无法打开时检查[面板健康状态](http://127.0.0.1:4280/health)、端口和构建结果。使用指定地址，避免将主机名换成 localhost。
 - 动态码错误时检查电脑和验证器时钟，等待下一轮动态码。安装码、邮箱验证码、动态码及恢复码用途各不相同。
-- 套餐不可用时检查上架状态、模拟支付开关、节点组和维护状态。本机节点只核对模拟权益，不提供网络转发。
+- 套餐不可用时检查上架状态、模拟支付开关、节点组和维护状态。本机节点仅提供有界测试文件，不提供外部网络转发。
 - `.local/` 含数据库、测试凭证、收件箱和运行文件。仅本人保管，不上传、不作为客户交付包。测试数据库之间隔离，同一浏览器访问不同端口时仍可能共享 Cookie，日常体验和自动化测试请使用不同浏览器上下文。
 
 ## 备份与本机还原演练
@@ -57,7 +58,7 @@ node deploy/backup.mjs restore-copy xp-1234567890123.xpb
 | --- | --- |
 | [frontend](frontend/) · [admin](admin/) · [shared](shared/) | React、TypeScript、Vite 双入口，TanStack Query、i18next、Tailwind CSS、Radix 共享控件 |
 | [server](server/) · [contracts](contracts/) | Go、Gin、PostgreSQL、pgx、sqlc，数据库迁移与本地接口草案 |
-| [node](node/) · [probe](probe/) | 独立进程、权益快照、合成用量队列及本机健康探测 |
+| [node](node/) · [probe](probe/) | 独立进程、增量权益快照、限速传输、持久化用量队列及本机健康探测 |
 | [deploy](deploy/) · [tests](tests/) | 本机启动、维护工具、Compose 样例、接口和浏览器回归 |
 
-开发遵循 [AGENTS.md](AGENTS.md)。本地集成分支为 `develop`。参阅[复测顺序](docs/LOCAL-STATUS.md#retest)。GitHub 私有仓库由项目所有者在本地验收后自行创建。
+开发遵循 [AGENTS.md](AGENTS.md)。本地集成分支为 `develop`。参阅[复测顺序](docs/LOCAL-02.md#retest)。GitHub 私有仓库由项目所有者在本地验收后自行创建。
