@@ -37,12 +37,12 @@ func (r *request) snapshot() M {
 		d["ledger"] = r.list("select id,uid,oid,kind,amount,currency,created,case when $1 then note else '' end as note from ledger where $1 or uid=$2 order by id desc limit 200", admin, uid)
 	}
 	if !admin || r.can("ops support tech finance audit") {
-		d["services"] = r.list("select *,units/100.0 billed from service_meter where $1 or uid=$2 order by uid limit 200", admin, uid)
+		d["services"] = r.list("select *,units/100.0 billed from measured_service where $1 or uid=$2 order by uid limit 200", admin, uid)
 	}
 	if !admin {
 		d["wallet"] = r.list("select currency,sum(amount) balance from ledger where uid=$1 and kind in ('balance','credit','return','reward','revoke','redeem','checkin','topup') group by currency", uid)
 		d["devices"] = r.list("select id,label,created,issued,feed_digest is not null as linked from devices where uid=$1 order by id desc", uid)
-		d["history"] = r.list("select day,sum(mib) mib from (select date(happened at time zone (select timezone from settings)) AS day,round(hundredths/100.0,2) as mib from rated_usage where uid=$1) x group by day order by day desc limit 31", uid)
+		d["history"] = r.list("select day,sum(mib) mib from (select date(happened at time zone (select timezone from settings)) AS day,hundredths/100.0 as mib from measured_usage where uid=$1) x group by day order by day desc limit 31", uid)
 		d["periods"] = r.list("select oid,starts,ends,revoked from periods where uid=$1 order by starts desc limit 100", uid)
 		r.referralState(d)
 		d["invites"] = r.count("select count(*) from accounts where invited_by=$1", uid)
@@ -76,10 +76,10 @@ func (r *request) snapshot() M {
 		d["trends"] = r.list("select node,date(slot) AS day,count(*) samples,count(*) filter(where online) online,count(*) filter(where reachable) reachable,count(reachable) observed from observations group by node,date(slot) order by 2 desc,1 limit 100")
 		d["alerts"] = r.list("select id,node,created,resolved from alerts order by id desc limit 100")
 		d["nodes"] = r.list(`select n.id,name,group_name,enrolled,maintenance,revoked,revision,applied,heartbeat,checked,reachable,running,n.last_error,n.region,n.carrier,n.priority,n.cost,n.rate,n.capacity,n.retired_at,n.build,n.port,n.latency,n.memory,n.cpu_ms,n.disk_free,n.backlog,n.probe_source,
- (select coalesce(sum(coalesce(raw_mib,mib)),0) from usage_batches where node=n.id and happened>=date_trunc('month',now())) as raw_mib,
+ (select coalesce(sum(raw_mib),0) from measured_usage where node=n.id and happened>=date_trunc('month',now())) as raw_mib,
  (select count(distinct uid) from transfers where node=n.id and completed>now()-interval '5 minutes') as recent,
  coalesce(heartbeat>now()-interval '45 seconds',false) fresh,coalesce(checked>now()-interval '45 seconds',false) observed,
- (select count(*) from samples where node=n.id) pending,(select coalesce(sum(hundredths)/100.0,0) from rated_usage where node=n.id) mib from nodes n order by id`)
+ (select count(*) from samples where node=n.id) pending,(select coalesce(sum(hundredths)/100.0,0) from measured_usage where node=n.id) mib from nodes n order by id`)
 	}
 	if r.can("audit") {
 		d["audit"] = r.list("select * from audit order by id desc limit 200")

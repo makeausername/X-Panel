@@ -60,7 +60,7 @@ func (r *request) syncAgent(kind string) M {
 		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7,cpu_ms=$8,disk_free=$9 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog, f.CpuMs, f.DiskFree)
 		paused = paused || r.count("select count(*) from nodes where id=$1 and retired_at<=now()", id) > 0
 		capacity := r.count("select capacity from nodes where id=$1", id)
-		if capacity > 0 && r.nodeLoad(id) >= capacity {
+		if capacity > 0 && r.nodeLoad(id) >= capacity*1048576 {
 			paused = true
 		}
 		if f.Batch != "" {
@@ -74,9 +74,9 @@ func (r *request) syncAgent(kind string) M {
 				r.exec("insert into usage_batches(node,batch,uid,mib,happened,raw_mib,rate) select id,$2,$3,($4::bigint*rate+99)/100,$5,$4,rate from nodes where id=$1", id, f.Batch, f.UID, f.Mib, ts)
 			}
 		}
-		raw := r.list(`select s.uid,s.ends,s.quota-s.units/100 remaining,s.speed,s.devices,c.digest credential,
+		raw := r.list(`select s.uid,s.ends,s.quota-floor(s.units/100)::bigint remaining,s.speed,s.devices,c.digest credential,
  (select json_object_agg(k.id,k.profile_digest) filter(where k.profile_digest is not null) from
- (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from service_meter s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, group)
+ (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from measured_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, group)
 		var users []agent.User
 		check(json.Unmarshal(raw, &users))
 		delta := len(f.Known) > 0

@@ -13,9 +13,9 @@ func accessKey(secret string) string { return hash("xpanel/device/v2/" + secret)
 const deliverable = `n.enrolled and not n.revoked and not n.maintenance and n.running
  and n.heartbeat>now()-interval '45 seconds' and n.checked>now()-interval '45 seconds'
  and n.reachable and n.applied=n.revision and (n.retired_at is null or n.retired_at>now())
- and (n.capacity=0 or n.capacity>
- (select coalesce(sum(coalesce(raw_mib,mib)),0) from usage_batches where node=n.id and happened>=date_trunc('month',now()))+
- (select coalesce(sum(mib),0) from transfers where node=n.id and completed is null and expires>now()))`
+ and (n.capacity=0 or n.capacity*1048576>
+ (select coalesce(sum(raw_bytes),0) from measured_usage where node=n.id and happened>=date_trunc('month',now()))+
+ (select coalesce(sum(octets),0) from transfers where node=n.id and completed is null and expires>now()))`
 
 func (r *request) endpoint(name string, port int) string {
 	if r.edge != "" {
@@ -56,14 +56,14 @@ func (r *request) readFeed(secret string) M {
 	var uid, device, quota, units, speed int64
 	var group string
 	var end, until, start time.Time
-	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,s.units,s.speed,s.ends,s.paid_until,s.cycle_start
- from devices d join service_meter s using(uid) join accounts a on a.id=d.uid
+	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start
+ from devices d join measured_service s using(uid) join accounts a on a.id=d.uid
  where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and s.units<s.quota*100
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
 		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &quota, &units, &speed, &end, &until, &start) == nil)
 	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency from nodes n
- where n.group_name=$1 and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3 and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*100-units)
+ where n.group_name=$1 and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3 and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units)
 	check(err)
 	defer rows.Close()
 	var nodes []M
@@ -80,5 +80,5 @@ func (r *request) readFeed(secret string) M {
 	if r.action == "feed" {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'feed')", uid, nodes[0]["id"])
 	}
-	return M{"version": 2, "device": device, "token": accessKey(secret), "nodes": nodes, "quota_mib": quota, "used_hundredths": units, "remaining_hundredths": quota*100 - units, "speed": speed, "cycle_start": start, "expires": end, "paid_until": until}
+	return M{"version": 2, "device": device, "token": accessKey(secret), "nodes": nodes, "quota_mib": quota, "weighted_bytes": units, "used_hundredths": float64(units) / 1048576, "remaining_hundredths": float64(quota*104857600-units) / 1048576, "speed": speed, "cycle_start": start, "expires": end, "paid_until": until}
 }

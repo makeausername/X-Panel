@@ -43,6 +43,9 @@ var deviceSchema string
 //go:embed migrations/008_operations.sql
 var commerceSchema string
 
+//go:embed migrations/009_bytes.sql
+var byteSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -67,6 +70,7 @@ type request struct {
 }
 type fields struct {
 	Design     string
+	Bytes      int64
 	Direction  string
 	FirstOnly  *bool
 	RewardDays *int

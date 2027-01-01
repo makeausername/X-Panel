@@ -187,7 +187,7 @@ func config(command string) (environment, error) {
 func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema
+	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema + "\n" + byteSchema
 	if mode == "rehearsal" || mode == "staging" {
 		var safe bool
 		role := "xp_runtime"

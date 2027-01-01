@@ -604,7 +604,7 @@
   "replyClosedStaff": "A public reply moves this closed ticket to Answered. An internal note keeps it closed.",
   "testGuide": "HTTPS testing is available. Register a device and generate a device profile in Subscriptions.",
   "conversions": "Paying referrals",
-  "dayBonusHint": "days per first paid subscription. Applied to your next paid term, up to 10 awards at a time.",
+  "dayBonusHint": "days after the first paid subscription. Extend active paid service or apply to your next paid term.",
   "firstRewardHint": "Only the first paid subscription earns credit. Refunds reverse it.",
   "referralLink": "Invitation link",
   "rotateInvite": "Replace invitation code",
@@ -630,5 +630,7 @@
   "refreshFeed": "Refresh subscription",
   "feedUpdated": "Nodes updated. Your device key is unchanged.",
   "feedError": "Refresh failed. Check service status and device access, then retry.",
-  "node": "Node"
+  "node": "Node",
+  "claimDays": "Apply reward days",
+  "claimDaysHint": "Apply up to 10 pending rewards to the end of your paid service. Current usage stays unchanged."
 }

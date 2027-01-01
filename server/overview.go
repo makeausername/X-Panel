@@ -12,16 +12,16 @@ func (r *request) extendedState(d M, admin bool) {
 		d["traffic"] = r.list(`select date(b.happened at time zone s.timezone) as day,b.node,
  coalesce(sum(raw_mib) filter(where direction='upload'),0) uploaded,
  coalesce(sum(raw_mib) filter(where direction='download'),0) downloaded,
- sum(raw_mib) raw_mib,round(sum(hundredths)/100.0,2) billed,count(*) batches
- from traffic_detail b cross join settings s where ($1 or uid=$2)
+ sum(raw_bytes) raw_bytes,sum(raw_mib) raw_mib,sum(hundredths)/100.0 billed,count(*) batches
+ from measured_usage b cross join settings s where ($1 or uid=$2)
  and happened >= ((date(now() at time zone s.timezone)-30)::timestamp at time zone s.timezone)
  group by 1,2 order by 1 desc,2 limit 3100`, admin, uid)
 		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
-		d["usage"] = r.list("select node,uid,device,direction,source,raw_mib,round(hundredths/100.0,2) as mib,rate,happened,created from traffic_detail where $1 or uid=$2 order by created desc limit 100", admin, uid)
+		d["usage"] = r.list("select node,uid,device,direction,source,raw_bytes,raw_mib,hundredths/100.0 as mib,rate,happened,created from measured_usage where $1 or uid=$2 order by created desc limit 100", admin, uid)
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {
-		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,coalesce("+deliverable+",false) and s.units+n.rate<=s.quota*100 as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join service_meter s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,coalesce("+deliverable+",false) and (s.quota*100-s.units)*1048576>=n.rate as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join measured_service s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
 		return
 	}
 	if r.can("finance audit") {

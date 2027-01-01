@@ -20,6 +20,9 @@ func (r *request) userCommand() M {
 	case "appeal":
 		valid(len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) <= 1000)
 		require(r.exec("update incidents set appeal=$1,status='appealed',updated=now() where id=$2 and uid=$3 and status in ('open','restricted')", f.Note, f.ID, u) == 1, 409, "changed")
+	case "claimDays":
+		r.reauth()
+		r.claimDays(u)
 	case "rotateInvite":
 		r.reauth()
 		r.exec("update accounts set invite_code=$1,legacy_invite=false where id=$2", "i"+random(16), u)
@@ -84,13 +87,13 @@ func (r *request) userCommand() M {
 	case "device":
 		valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
 		r.count("select id from accounts where id=$1 for update", u)
-		require(r.count("select count(*) from service_meter where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
+		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
 		r.exec("insert into devices(uid,label) values($1,$2)", u, f.Name)
 	case "remove":
 		require(r.exec("delete from devices where id=$1 and uid=$2", f.ID, u) == 1, 404, "missing")
 	case "credential":
 		r.reauth()
-		require(r.count("select count(*) from service_meter where uid=$1 and units<quota*100", u) == 1, 409, "limit")
+		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
 		r.exec("update devices set profile_digest=null,feed_digest=null,issued=null where uid=$1", u)
 		token := random(32)

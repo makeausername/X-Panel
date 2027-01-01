@@ -134,9 +134,21 @@ try {
   await parent("pay", purchase);
   const term = (await parent()).services[0];
   assert.ok(Date.parse(term.ends) - Date.parse(term.starts) >= 58 * 86400000);
+  const { c: third } = await signup(code);
+  const thirdOrder = await third("order", { ...req, key: randomUUID() });
+  await third("pay", thirdOrder);
+  await parent("claimDays", { password: parentPW });
+  await parent("claimDays", { password: parentPW }, 409);
+  const extended = (await parent()).services[0];
+  assert.equal(
+    Date.parse(extended.ends) - Date.parse(term.ends),
+    30 * 86400000,
+  );
+  assert.equal(extended.cycle_start, term.cycle_start);
   await admin("refund", { ...dayOrder, note: "held", ...pw }, 409);
   await admin("refund", { ...purchase, note: "return", ...pw });
   await admin("refund", { ...dayOrder, note: "return", ...pw });
+  await admin("refund", { ...thirdOrder, note: "return", ...pw });
   assert.equal((await parent()).dayCredits.length, 0);
   console.log(
     "PASS invitation rotation, immutable paid policy, first-only rewards, extra days and reversals",
@@ -159,11 +171,12 @@ try {
   assert.ok(sub.token !== feed.secret && sub.token === (await pull()).token);
   assert.equal(sub.device, device);
   assert.equal(sub.nodes[0].endpoint, "http://127.0.0.1:4286/content");
-  const post = async (length = 0) =>
+  const post = async (length = 0, requested = 0) =>
     fetch(sub.nodes[0].endpoint, {
       method: "POST",
       headers: {
         "X-Device": String(device),
+        ...(requested ? { "X-Transfer-Bytes": String(requested) } : {}),
         Authorization: "Bearer " + sub.token,
       },
       body: length ? Buffer.alloc(length) : undefined,
@@ -185,11 +198,32 @@ try {
   assert.equal(state.usage[0].device, device);
   assert.equal(state.services[0].billed, (2 * sub.nodes[0].rate) / 100);
   assert.ok(!JSON.stringify(state).includes(feed.secret));
+  assert.equal((await post(0, 1048577)).status, 400);
+  assert.equal((await post(100, 101)).status, 400);
+  assert.equal((await post(30001, 30001)).status, 204);
+  await eventually(async () => (await user()).usage.length === 3);
+  const small = await post(0, 50003);
+  assert.equal(small.status, 200);
+  assert.equal((await small.arrayBuffer()).byteLength, 50003);
+  await eventually(async () => (await user()).usage.length === 4);
+  const measured = await user();
+  const bytes = 2097152 + 30001 + 50003;
+  assert.equal(
+    measured.traffic.reduce((n, x) => n + x.raw_bytes, 0),
+    bytes,
+  );
+  assert.equal(measured.usage[0].raw_bytes, 50003);
+  assert.equal((await pull()).weighted_bytes, bytes * sub.nodes[0].rate);
+  assert.ok(
+    Math.abs(
+      measured.services[0].billed - (bytes * sub.nodes[0].rate) / 104857600,
+    ) < 1e-10,
+  );
   const renewal = await user("order", { ...req, key: randomUUID() });
   await user("pay", renewal);
   const paid = (await user()).services[0];
   assert.ok(Date.parse(paid.paid_until) > Date.parse(paid.ends));
-  assert.equal(paid.billed, state.services[0].billed);
+  assert.equal(paid.billed, measured.services[0].billed);
   assert.equal(paid.cycle_start, state.services[0].cycle_start);
   await admin("refund", { ...order, note: "wrong order", ...pw }, 409);
   await admin("refund", { ...renewal, note: "return", ...pw });

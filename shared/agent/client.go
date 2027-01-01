@@ -19,6 +19,7 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
+	Bytes                                  int64  `json:",omitempty"`
 	Name                                   string `json:"name,omitempty"`
 	Known                                  map[int64]string
 	CpuMs, DiskFree                        int64
@@ -36,6 +37,7 @@ type User struct {
 	DeviceKeys                     map[int64]string `json:"deviceKeys,omitempty"`
 }
 type Config struct {
+	Bytes       int64 `json:",omitempty"`
 	Delta       bool
 	Removed     []int64
 	Batch       string

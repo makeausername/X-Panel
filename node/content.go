@@ -49,7 +49,7 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 			return
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization,X-Device")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization,X-Device,X-Transfer-Bytes")
 		w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(204)
@@ -83,7 +83,15 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 		w.WriteHeader(403)
 		return
 	}
-	upload := r.ContentLength == 1<<20
+	size := int64(1 << 20)
+	if v := r.Header.Get("X-Transfer-Bytes"); v != "" {
+		size, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || size < 1 || size > 1<<20 {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	upload := r.ContentLength == size
 	if !upload && r.ContentLength != 0 {
 		w.WriteHeader(400)
 		return
@@ -92,8 +100,12 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 	if upload {
 		direction = "upload"
 	}
-	cfg, err := agent.Post("claim", key, agent.Report{Device: device, Token: token, Direction: direction})
-	if err != nil || cfg.Speed < 1 || !strings.HasPrefix(cfg.Batch, "local-") || len(cfg.Batch) != 38 {
+	report := agent.Report{Device: device, Token: token, Direction: direction}
+	if size != 1<<20 {
+		report.Bytes = size
+	}
+	cfg, err := agent.Post("claim", key, report)
+	if err != nil || cfg.Speed < 1 || (size != 1<<20 && cfg.Bytes != size) || !strings.HasPrefix(cfg.Batch, "local-") || len(cfg.Batch) != 38 {
 		w.WriteHeader(409)
 		return
 	}
@@ -111,12 +123,14 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 	defer os.Remove(temp)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	if !upload {
-		w.Header().Set("Content-Length", "1048576")
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
 	buf := make([]byte, 32768)
 	start := time.Now()
-	for i := 1; i <= 32; i++ {
-		due := start.Add(time.Duration(int64(i*len(buf)*8) * 1000 / cfg.Speed))
+	for sent := int64(0); sent < size; {
+		buf = buf[:min(int64(len(buf)), size-sent)]
+		sent += int64(len(buf))
+		due := start.Add(time.Duration(sent * 8000 / cfg.Speed))
 		if d := time.Until(due); d > 0 {
 			select {
 			case <-r.Context().Done():

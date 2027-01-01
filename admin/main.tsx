@@ -608,7 +608,7 @@ function Admin(props: PageProps) {
                   v.uid,
                   bilingual(v.name, v.en),
                   v.group_name,
-                  dataSize(v.used),
+                  dataSize(v.billed ?? v.used),
                   date(v.ends),
                 ]) ?? []
               }

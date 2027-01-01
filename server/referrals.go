@@ -82,6 +82,22 @@ func (r *request) award(oid, uid, amount int64, currency string) {
 	}
 }
 
+// Serialize a manual claim with purchases, refunds and other day awards.
+func (r *request) claimDays(uid int64) {
+	require(r.count("select count(*) from (select id from accounts where id=$1 and not suspended for update) a", uid) == 1, 403, "forbidden")
+	var oid int64
+	var end time.Time
+	err := r.row(`select p.oid,p.ends from periods p join orders o on o.id=p.oid
+ where p.uid=$1 and not p.revoked and p.ends>now() and o.status='paid' and o.amount>0
+ and exists(select 1 from active_service s where s.uid=p.uid and s.paid_until=p.ends)
+ order by p.ends desc limit 1 for update of p`, uid).Scan(&oid, &end)
+	require(err != sql.ErrNoRows, 409, "limit")
+	check(err)
+	next := r.applyDays(uid, oid, end.UTC())
+	require(next.After(end), 409, "alreadyUsed")
+	require(r.exec("update periods set ends=$1 where oid=$2 and ends=$3 and not revoked", next, oid, end) == 1, 409, "changed")
+}
+
 // Redemption is atomic with a paid term. Keep the order tail and calendar
 // anchors distinct so an early renewal never resets the current quota.
 func (r *request) applyDays(uid, oid int64, end time.Time) time.Time {

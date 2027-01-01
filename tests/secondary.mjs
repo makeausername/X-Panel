@@ -59,7 +59,11 @@ export async function secondary(admin, user, pw, device, cfg) {
     probe = launch("probe", {
       XP_PROBE: readFileSync(resolve(root, "probe.txt"), "utf8").trim(),
     });
-    await until(async () => (await state()).reachable, "second probe");
+    await until(
+      async () =>
+        (await user()).locations.some((n) => n.id === id && n.available),
+      "second probe and applied revision",
+    );
     assert.equal((await sync("enroll", token)).status, 403);
     const key = readFileSync(resolve(data, "identity"), "utf8");
     const used = (await user()).services[0].used;

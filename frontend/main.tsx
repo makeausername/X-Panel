@@ -367,6 +367,20 @@ function Portal(props: PageProps) {
                 {t(x.redeemed ? "redeemedDays" : "pendingDays")} · {x.total}
               </p>
             ))}
+            {a && s.dayCredits?.some((x) => !x.redeemed && x.total > 0) && (
+              <Button
+                onClick={() =>
+                  ask({
+                    action: "claimDays",
+                    title: "claimDays",
+                    hint: t("claimDaysHint"),
+                    fields: [pass],
+                  })
+                }
+              >
+                {t("claimDays")}
+              </Button>
+            )}
           </Panel>
           <Ledger
             s={{

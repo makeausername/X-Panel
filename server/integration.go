@@ -13,7 +13,7 @@ func integrationAction(area, action string) bool {
 	}
 	if area == "user" {
 		switch action {
-		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "revokeDevice", "redeem", "checkin", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
+		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "claimDays", "revokeDevice", "redeem", "checkin", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
 			return true
 		}
 	}

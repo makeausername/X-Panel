@@ -29,27 +29,31 @@ func (r *request) claim(identity string) M {
 		f.Direction = "download"
 	}
 	valid(f.Direction == "download" || f.Direction == "upload")
+	if f.Bytes == 0 {
+		f.Bytes = 1 << 20
+	}
+	valid(f.Bytes > 0 && f.Bytes <= 1<<20)
 	var node, rate, capacity int64
 	var group string
 	allowed(r.row("select id,group_name,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
 	allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
-	allowed(r.row("select speed,quota*100-coalesce((select sum(hundredths)::bigint from rated_usage b where b.uid=s.uid and b.happened>=s.cycle_start and b.happened<s.ends),0) from active_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
+	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
-	pending := r.count("select coalesce(sum(mib*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
-	require(available-pending >= rate, 409, "limit")
+	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
+	require(available-pending >= rate*f.Bytes, 409, "limit")
 	require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) == 0, 409, "busyTransfer")
 	if capacity > 0 {
-		require(r.nodeLoad(node) < capacity, 409, "limit")
+		require(r.nodeLoad(node)+f.Bytes <= capacity*1048576, 409, "limit")
 	}
 	batch := "local-" + random(16)
-	r.exec("insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,direction) values($1,$2,$3,$4,$5,$6,1,now()+interval '2 minutes',now(),$7)", hash(batch), batch, node, uid, f.Device, rate, f.Direction)
+	r.exec("insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,direction,octets) values($1,$2,$3,$4,$5,$6,1,now()+interval '2 minutes',now(),$7,$8)", hash(batch), batch, node, uid, f.Device, rate, f.Direction, f.Bytes)
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,'transfer')", uid, node)
-	return M{"batch": batch, "speed": speed}
+	return M{"batch": batch, "speed": speed, "bytes": f.Bytes}
 }
 func (r *request) nodeLoad(id int64) int64 {
-	return r.count("select (coalesce(sum(coalesce(raw_mib,mib)),0)+(select coalesce(sum(mib),0) from transfers where node=$1 and completed is null and expires>now()))::bigint from usage_batches where node=$1 and happened>=date_trunc('month',now())", id)
+	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and completed is null and expires>now()))::bigint from measured_usage where node=$1 and happened>=date_trunc('month',now())", id)
 }
 func (r *request) finishTransfer(identity string) M {
 	var id int64
@@ -67,7 +71,7 @@ func (r *request) profile() M {
 	var port int
 	var name, group string
 	var ends time.Time
-	allowed(r.row("select n.port,n.name,s.ends,n.group_name from nodes n join service_meter s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and s.units+n.rate<=s.quota*100 and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
+	allowed(r.row("select n.port,n.name,s.ends,n.group_name from nodes n join measured_service s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
 	r.requireEdge(group)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, f.Node) == 1, 409, "offline")
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", u) == 0)

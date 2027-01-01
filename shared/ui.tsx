@@ -44,6 +44,7 @@ export const money = (v: number, c: string) =>
     v / 100,
   );
 export const dataSize = (n: number) => {
+  if (n > 0 && n < 0.01) return +(n * 1048576).toFixed(2) + " B";
   const gib = +(n / 1024).toFixed(2);
   return n < 1024 || (Number.isInteger(gib) && gib * 1024 !== n)
     ? +n.toFixed(2) + " MiB"
