@@ -292,10 +292,34 @@ const useSibling = (id) =>
     },
   });
 assert.notEqual((await useSibling(device)).status, 200);
+const transfers = (state) =>
+  state.usage.filter((x) => x.source === "transfer").length;
+const beforeSibling = await user();
 const liveSibling = await useSibling(sibling.id);
 assert.equal(liveSibling.status, 200);
 assert.equal((await liveSibling.arrayBuffer()).byteLength, 1048576);
-assert.ok((await user()).devices.every((d) => !("profile_digest" in d)));
+// The client finishes reading before the node can publish its receipt.
+// A second node must not claim this user's next transfer until settlement.
+let settled = await user();
+for (
+  let i = 0;
+  i < 30 && transfers(settled) === transfers(beforeSibling);
+  i++
+) {
+  await wait(500);
+  settled = await user();
+}
+assert.equal(
+  transfers(settled),
+  transfers(beforeSibling) + 1,
+  "sibling transfer receipt",
+);
+assert.equal(
+  settled.services[0].used,
+  beforeSibling.services[0].used + 1,
+  "sibling usage",
+);
+assert.ok(settled.devices.every((d) => !("profile_digest" in d)));
 console.log(
   "PASS scoped profile, real 1 MiB loopback transfer, device checks, billing multiplier and credential revocation",
 );
