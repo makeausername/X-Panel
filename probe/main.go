@@ -20,11 +20,21 @@ func main() {
 		target = os.Getenv("XP_TARGET")
 		b, err := os.ReadFile("/run/probe-key")
 		key = strings.TrimSpace(string(b))
-		if err != nil || len(key) != 64 || !agent.Remote(target) || !agent.Remote(os.Getenv("XP_ORIGIN")) {
+		names := strings.Split(strings.TrimPrefix(target, "https://"), ",")
+		if err != nil || len(key) != 64 || !strings.HasPrefix(target, "https://") || len(names) > 16 || !agent.Remote(os.Getenv("XP_ORIGIN")) {
 			log.Fatal("Invalid probe configuration / 探针配置错误")
 		}
-		port = 443
+		for _, name := range names {
+			if !agent.Remote("https://" + name) {
+				log.Fatal("Invalid host / 域名错误")
+			}
+			go observe("https://"+name, key, name, 443)
+		}
+		select {}
 	}
+	observe(target, key, "", port)
+}
+func observe(target, key, name string, port int) {
 	for {
 		start := time.Now()
 		resp, err := agent.HTTP.Get(target + "/health")
@@ -32,7 +42,7 @@ func main() {
 		if resp != nil {
 			resp.Body.Close()
 		}
-		_, err = agent.Post("probe", key, agent.Report{Reachable: reachable, Latency: time.Since(start).Milliseconds(), Port: int64(port)})
+		_, err = agent.Post("probe", key, agent.Report{Name: name, Reachable: reachable, Latency: time.Since(start).Milliseconds(), Port: int64(port)})
 		if err != nil {
 			log.Print("probe: ", err)
 		}

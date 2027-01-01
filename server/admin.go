@@ -134,7 +134,7 @@ func (r *request) adminCommand() M {
 	case "node":
 		allowed(r.can("tech"))
 		r.reauth()
-		valid(f.Name != "" && safeCode.MatchString(f.Group) && (r.edge == "" || f.Name == r.edge))
+		valid(f.Name != "" && safeCode.MatchString(f.Group) && (r.edge == "" || r.allowsEdge(f.Name)))
 		token := random(32)
 		id := r.count("insert into nodes(name,group_name,digest,expires) values($1,$2,$3,now()+interval '10 minutes') returning id", f.Name, f.Group, hash(token))
 		return M{"secret": token, "id": id}

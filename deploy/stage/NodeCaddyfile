@@ -17,7 +17,7 @@ https://{$XP_EDGE_HOST} {
  }
  handle @content {
   request_body {
-   max_size 1KB
+   max_size 1048576
   }
   reverse_proxy node:4281
  }

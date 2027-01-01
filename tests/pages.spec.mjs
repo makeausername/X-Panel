@@ -17,6 +17,9 @@ function otp(secret) {
   ).padStart(6, "0");
 }
 test("invitation, password purpose and refresh", async ({ page }) => {
+  const code = "i" + "f".repeat(32);
+  await page.goto("/register?ref=" + code + "&lang=en-US");
+  await expect(page.locator("[name=uidOpt]")).toHaveValue(code);
   await page.goto("/register?ref=42&lang=en-US");
   await expect(page.locator("[name=uidOpt]")).toHaveValue("42");
   await expect(page.locator("[name=password]")).toHaveAttribute(

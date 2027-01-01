@@ -48,6 +48,8 @@ tables.push(
 );
 const v2 = [...tables];
 tables.push("storefront");
+const v3 = [...tables];
+tables.push("referral_days");
 const validName = /^xp-[0-9]{13}\.xpb$/;
 const name = command === "save" ? "xp-" + Date.now() + ".xpb" : process.argv[3];
 if (
@@ -87,8 +89,13 @@ async function snapshot() {
         "select to_regclass('public.storefront') is not null as ready",
       )
     ).rows[0].ready;
-    const data = { version: live ? 3 : modern ? 2 : 1, tables: {} };
-    for (const n of live ? tables : modern ? v2 : legacy) {
+    const ops = (
+      await c.query(
+        "select to_regclass('public.referral_days') is not null as ready",
+      )
+    ).rows[0].ready;
+    const data = { version: ops ? 4 : live ? 3 : modern ? 2 : 1, tables: {} };
+    for (const n of ops ? tables : live ? v3 : modern ? v2 : legacy) {
       const r = await c.query(
         "SELECT row_to_json(t)::text AS item FROM " + n + " t",
       );
@@ -118,9 +125,15 @@ async function verify() {
     Buffer.concat([cipher.update(b.subarray(28)), cipher.final()]).toString(),
   );
   const included =
-    data.version === 1 ? legacy : data.version === 2 ? v2 : tables;
+    data.version === 1
+      ? legacy
+      : data.version === 2
+        ? v2
+        : data.version === 3
+          ? v3
+          : tables;
   if (
-    ![1, 2, 3].includes(data.version) ||
+    ![1, 2, 3, 4].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -146,6 +159,7 @@ async function verify() {
       "005_metering",
       "006_storefront",
       "007_device_keys",
+      "008_operations",
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
@@ -190,7 +204,10 @@ async function verify() {
       "orders",
       "periods",
       "usage_batches",
-      ...(data.version === 3 ? ["storefront"] : []),
+      ...(data.version >= 3 ? ["storefront"] : []),
+      ...(data.version >= 4
+        ? ["referral_days", "transfers", "devices", "accounts"]
+        : []),
     ]) {
       const result = await c.query(
         "SELECT row_to_json(t)::text AS item FROM (SELECT " +
@@ -207,6 +224,10 @@ async function verify() {
       )
         throw Error("Restore mismatch " + n);
     }
+    if (data.version < 4)
+      await c.query(
+        readFileSync("server/migrations/008_operations.sql", "utf8"),
+      );
     await c.query("COMMIT");
     console.log("Restored isolated copy / 已还原到独立数据库", database);
   } finally {

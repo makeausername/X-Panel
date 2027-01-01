@@ -11,7 +11,7 @@ import (
 func (r *request) snapshot() M {
 	uid := r.me.ID
 	d := M{"integration": r.edge != "", "setup": r.count("select count(*) from accounts where role='owner'") == 0,
-		"settings": r.list("select notice_version,branding,bonus,reward,signup_invite,policy,policy_en,name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
+		"settings": r.list("select notice_version,branding,bonus,reward,first_only,reward_days,signup_invite,policy,policy_en,name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
 		"plans":    r.list("select * from plans where active and (segment='' or segment=(select segment from accounts where id=$1)) order by rank,price,id limit 200", uid),
 		"time":     time.Now().UTC()}
 	if r.gateway != nil {
@@ -37,13 +37,14 @@ func (r *request) snapshot() M {
 		d["ledger"] = r.list("select id,uid,oid,kind,amount,currency,created,case when $1 then note else '' end as note from ledger where $1 or uid=$2 order by id desc limit 200", admin, uid)
 	}
 	if !admin || r.can("ops support tech finance audit") {
-		d["services"] = r.list("select * from active_service where $1 or uid=$2 order by uid limit 200", admin, uid)
+		d["services"] = r.list("select *,units/100.0 billed from service_meter where $1 or uid=$2 order by uid limit 200", admin, uid)
 	}
 	if !admin {
 		d["wallet"] = r.list("select currency,sum(amount) balance from ledger where uid=$1 and kind in ('balance','credit','return','reward','revoke','redeem','checkin','topup') group by currency", uid)
-		d["devices"] = r.list("select id,label,created from devices where uid=$1 order by id desc", uid)
-		d["history"] = r.list("select day,sum(mib) mib from (select date(happened) AS day,round(hundredths/100.0,2) as mib from rated_usage where uid=$1) x group by day order by day desc limit 31", uid)
+		d["devices"] = r.list("select id,label,created,issued,feed_digest is not null as linked from devices where uid=$1 order by id desc", uid)
+		d["history"] = r.list("select day,sum(mib) mib from (select date(happened at time zone (select timezone from settings)) AS day,round(hundredths/100.0,2) as mib from rated_usage where uid=$1) x group by day order by day desc limit 31", uid)
 		d["periods"] = r.list("select oid,starts,ends,revoked from periods where uid=$1 order by starts desc limit 100", uid)
+		r.referralState(d)
 		d["invites"] = r.count("select count(*) from accounts where invited_by=$1", uid)
 		return d
 	}
@@ -68,7 +69,9 @@ func (r *request) snapshot() M {
 	}
 	if r.can("tech audit") {
 		if r.edge != "" {
-			d["edgeHost"] = r.edge
+			hosts := strings.Split(r.edge, ",")
+			d["edgeHost"] = hosts[0]
+			d["edgeHosts"] = hosts
 		}
 		d["trends"] = r.list("select node,date(slot) AS day,count(*) samples,count(*) filter(where online) online,count(*) filter(where reachable) reachable,count(reachable) observed from observations group by node,date(slot) order by 2 desc,1 limit 100")
 		d["alerts"] = r.list("select id,node,created,resolved from alerts order by id desc limit 100")

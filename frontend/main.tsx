@@ -30,6 +30,7 @@ import {
   dataSize,
   bilingual,
   eventText,
+  Secret,
   fmtID,
   lang,
 } from "../shared/ui";
@@ -65,7 +66,7 @@ function Portal(props: PageProps) {
     ? "paused"
     : !a
       ? "noService"
-      : a.used >= a.quota
+      : (a.billed ?? a.used) >= a.quota
         ? "exhausted"
         : "active";
   const wallet = (
@@ -313,27 +314,59 @@ function Portal(props: PageProps) {
         <>
           <Stats
             items={[
-              ["invite", me.id],
+              ["conversions", s.conversions ?? 0],
               ["invited", s.invites],
             ]}
           />
           <Panel title="rewards">
             <p>
-              {brand.reward}% · {t("rewardInfo")}
+              {brand.reward_days > 0
+                ? brand.reward_days + " " + t("dayBonusHint")
+                : brand.reward +
+                  "% · " +
+                  t(brand.first_only ? "firstRewardHint" : "rewardInfo")}
             </p>
-            <Button
-              onClick={() =>
-                navigator.clipboard.writeText(
-                  location.origin +
+            {s.inviteCode && (
+              <>
+                <p>{t("invite")}</p>
+                <Secret value={s.inviteCode} />
+                <p>{t("referralLink")}</p>
+                <Secret
+                  value={
+                    location.origin +
                     "/register?ref=" +
-                    me.id +
+                    s.inviteCode +
                     "&lang=" +
-                    lang(),
-                )
+                    lang()
+                  }
+                />
+              </>
+            )}
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  action: "rotateInvite",
+                  title: "rotateInvite",
+                  hint: t("rotateHint"),
+                  fields: [pass],
+                })
               }
             >
-              {t("copy")}
+              {t("rotateInvite")}
             </Button>
+          </Panel>
+          <Panel title="netRewards">
+            <p>
+              {s.rewardTotals
+                ?.map((x) => money(x.total, x.currency))
+                .join(" · ") || "—"}
+            </p>
+            {s.dayCredits?.map((x) => (
+              <p key={String(x.redeemed)}>
+                {t(x.redeemed ? "redeemedDays" : "pendingDays")} · {x.total}
+              </p>
+            ))}
           </Panel>
           <Ledger
             s={{
@@ -419,12 +452,15 @@ function Portal(props: PageProps) {
                   {t(state)} · {t("expires")} {date(a.paid_until)}
                 </p>
                 <h3>
-                  {dataSize(Math.max(0, a.quota - a.used))}{" "}
+                  {dataSize(Math.max(0, a.quota - (a.billed ?? a.used)))}{" "}
                   <small>
                     / {dataSize(a.quota)} · {t("remaining")}
                   </small>
                 </h3>
-                <progress max={a.quota} value={Math.max(0, a.quota - a.used)} />
+                <progress
+                  max={a.quota}
+                  value={Math.max(0, a.quota - (a.billed ?? a.used))}
+                />
               </>
             ) : (
               <p>{t(s.integration ? "networkStart" : "newService")}</p>
@@ -444,7 +480,7 @@ function Portal(props: PageProps) {
           {a && (
             <Stats
               items={[
-                ["used", dataSize(a.used)],
+                ["used", dataSize(a.billed ?? a.used)],
                 ["devices", s.devices!.length + " / " + a.devices],
                 ["next", date(resetDate(a))],
               ]}

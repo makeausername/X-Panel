@@ -104,11 +104,11 @@ func (r *request) command() M {
 			return nil
 		}
 		allowed(r.count("select count(*) from settings where registration and exists(select 1 from accounts where role='owner')") == 1)
-		require(r.count("select count(*) from settings where not signup_invite or exists(select 1 from accounts where id=$1 and role='user' and not suspended)", f.UID) == 1, 403, "inviteRequired")
+		inviter := r.inviter()
 		var policy string
 		check(r.row("select policy || policy_en from settings").Scan(&policy))
 		valid(policy == "" || f.Accepted)
-		uid := r.count(`insert into accounts(email,pass_hash,role,lang,invited_by) values($1,$2,'user',$3,(select id from accounts where role='user' and id=$4)) returning id`, addr, pass, language(f.Lang), f.UID)
+		uid := r.count(`insert into accounts(email,pass_hash,role,lang,invited_by,invite_code,legacy_invite) values($1,$2,'user',$3,$4,$5,false) returning id`, addr, pass, language(f.Lang), inviter, "i"+random(16))
 		r.exec("update accounts set segment=(select signup_group from settings) where id=$1", uid)
 		if f.Accepted {
 			r.exec("update accounts set policy_accepted=now(),policy_version=$1 where id=$2", hash(policy), uid)

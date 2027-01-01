@@ -213,6 +213,13 @@ console.log(
 console.log(
   "PASS segmented stock, concurrent gift redemption, top-up replay, check-in, signed checkout and refund",
 );
+async function waitForSync() {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if ((await user()).locations.some((n) => n.id === 1 && n.available)) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.fail("Node configuration was not applied");
+}
 await admin("metadata", {
   id: 1,
   rate: 150,
@@ -230,6 +237,7 @@ await other(
   { device, node: 1, kind: "json", password: otherPass },
   403,
 );
+await waitForSync();
 const cfg = await user("profile", {
   device,
   node: 1,
@@ -268,6 +276,7 @@ assert.ok((await admin()).online.some((x) => x.uid === uid));
 await admin("metadata", { id: 1, rate: 100, ...pw });
 const sibling = (await user()).devices.find((d) => d.id !== device);
 assert.ok(sibling);
+await waitForSync();
 const siblingProfile = await user("profile", {
   device: sibling.id,
   node: 1,

@@ -110,9 +110,16 @@ func config(command string) (environment, error) {
 			return e, invalidConfig
 		}
 		if e.edge != "" {
-			_, edgeErr := rehearsalAddress("https://" + e.edge + ":8443")
-			if edgeErr != nil || g.public == "" || e.edge == g.public || e.edge == g.admin || e.edge == g.portal || e.edge == g.site {
+			seen := map[string]bool{g.public: true, g.admin: true, g.portal: true, g.site: true}
+			hosts := strings.Split(e.edge, ",")
+			if len(hosts) > 16 || g.public == "" {
 				return e, invalidConfig
+			}
+			for _, name := range hosts {
+				if _, err := rehearsalAddress("https://" + name + ":8443"); err != nil || seen[name] {
+					return e, invalidConfig
+				}
+				seen[name] = true
 			}
 
 			if command != "migrate" {
@@ -180,7 +187,7 @@ func config(command string) (environment, error) {
 func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema
+	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema
 	if mode == "rehearsal" || mode == "staging" {
 		var safe bool
 		role := "xp_runtime"

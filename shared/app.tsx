@@ -162,7 +162,7 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
       "uidOpt",
       "inviteOpt",
       new URLSearchParams(location.search).get("ref") ?? "",
-      "number",
+      "text",
     ]);
   function switchTo(m: string) {
     const url = new URL(location.href);
@@ -190,7 +190,7 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
       const result = await call(mode, {
         ...data,
         code: data.code ?? data.codeOpt ?? "",
-        uid: Number(data.uidOpt || 0),
+        ref: String(data.uidOpt || "").trim(),
         lang: lang(),
       });
       if (mode === "prepare") {

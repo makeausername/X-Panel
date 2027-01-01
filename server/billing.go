@@ -20,6 +20,14 @@ func (r *request) userCommand() M {
 	case "appeal":
 		valid(len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) <= 1000)
 		require(r.exec("update incidents set appeal=$1,status='appealed',updated=now() where id=$2 and uid=$3 and status in ('open','restricted')", f.Note, f.ID, u) == 1, 409, "changed")
+	case "rotateInvite":
+		r.reauth()
+		r.exec("update accounts set invite_code=$1,legacy_invite=false where id=$2", "i"+random(16), u)
+	case "revokeDevice":
+		r.reauth()
+		require(r.exec("update devices set profile_digest=null,feed_digest=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+	case "feed":
+		return r.issueFeed()
 	case "profile":
 		return r.profile()
 	case "redeem", "checkin", "topup":
@@ -31,10 +39,11 @@ func (r *request) userCommand() M {
 	case "order":
 		r.count("select id from accounts where id=$1 for update", u)
 		valid(len(f.Key) >= 12 && len(f.Key) <= 80)
-		var id, prior int64
-		err := r.row("select id,plan from orders where request_key=$1 and uid=$2", f.Key, u).Scan(&prior, &id)
+		var id, prior, revision int64
+		var priorCoupon string
+		err := r.row("select id,plan,coalesce(coupon,''),(snapshot->>'revision')::int from orders where request_key=$1 and uid=$2", f.Key, u).Scan(&prior, &id, &priorCoupon, &revision)
 		if err == nil {
-			require(id == f.ID, 409, "conflict")
+			require(id == f.ID && f.Revision == revision && priorCoupon == strings.ToUpper(strings.TrimSpace(f.Coupon)), 409, "conflict")
 			return M{"id": prior}
 		}
 		if err != sql.ErrNoRows {
@@ -63,7 +72,7 @@ func (r *request) userCommand() M {
 			amount = discount(amount, pct)
 		}
 		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon,kind,parent,cycle)
- select $1,$2,id,to_jsonb(p),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle)
+ select $1,$2,id,to_jsonb(p)||(select jsonb_build_object('reward_pct',reward,'first_only',first_only,'reward_days',reward_days,'renewal_of',(select oid from active_service where uid=$1)) from settings),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle)
 		return M{"id": id}
 	case "cancel":
 		require(r.exec("update orders set status='closed' where uid=$1 and id=$2 and status='pending'", u, f.ID) == 1, 409, "conflict")
@@ -75,15 +84,15 @@ func (r *request) userCommand() M {
 	case "device":
 		valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
 		r.count("select id from accounts where id=$1 for update", u)
-		require(r.count("select count(*) from active_service where uid=$1 and used<quota and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
+		require(r.count("select count(*) from service_meter where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
 		r.exec("insert into devices(uid,label) values($1,$2)", u, f.Name)
 	case "remove":
 		require(r.exec("delete from devices where id=$1 and uid=$2", f.ID, u) == 1, 404, "missing")
 	case "credential":
 		r.reauth()
-		require(r.count("select count(*) from active_service where uid=$1 and used<quota", u) == 1, 409, "limit")
+		require(r.count("select count(*) from service_meter where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
-		r.exec("update devices set profile_digest=null where uid=$1", u)
+		r.exec("update devices set profile_digest=null,feed_digest=null,issued=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}
@@ -141,7 +150,7 @@ func (r *request) settle(retry bool) M {
 	if kind == "subscription" {
 		var start time.Time
 		var anchor int
-		err := r.row("select ends,anchor_day from periods where uid=$1 and not revoked and ends>now() order by ends desc limit 1", uid).Scan(&start, &anchor)
+		err := r.row("select ends,case when exists(select 1 from referral_days d where d.applied=periods.oid and not d.revoked) then extract(day from ends)::int else anchor_day end from periods where uid=$1 and not revoked and ends>now() order by ends desc limit 1", uid).Scan(&start, &anchor)
 		if err == sql.ErrNoRows {
 			start = time.Now().UTC()
 			anchor = start.Day()
@@ -149,10 +158,13 @@ func (r *request) settle(retry bool) M {
 			check(err)
 		}
 		end := nextMonth(start.UTC(), int(months), anchor)
+		if amount > 0 {
+			end = r.applyDays(uid, f.ID, end)
+		}
 		r.exec("insert into periods(oid,uid,starts,ends,anchor_day) values($1,$2,$3,$4,$5)", f.ID, uid, start, end, anchor)
 	}
 	r.exec("update orders set status='paid' where id=$1", f.ID)
-	r.exec(`insert into ledger(uid,oid,kind,amount,currency) select invited_by,$1,'reward',$2,$3 from accounts where id=$4 and invited_by is not null and $2::bigint>0`, f.ID, amount*r.count("select reward from settings")/100, currency, uid)
+	r.award(f.ID, uid, amount, currency)
 	r.event(uid, "paid", fmt.Sprint(f.ID))
 	return M{"status": "paid"}
 }
@@ -170,6 +182,9 @@ func (r *request) refund() {
 	r.count("select id from accounts where id=$1 for update", uid)
 	require(r.count("select count(*) from periods p join periods x on x.uid=p.uid and x.starts>=p.ends and not x.revoked where p.oid=$1", f.ID) == 0, 409, "later")
 	require(r.count("select count(*) from orders where parent=$1 and status='paid'", f.ID) == 0, 409, "later")
+	r.exec("update referral_days set applied=null where applied=$1", f.ID)
+	r.exec("update referral_days set revoked=true where source=$1 and applied is null", f.ID)
+	require(r.count("select count(*) from referral_days where source=$1 and not revoked", f.ID) == 0, 409, "review")
 	r.exec("update periods set revoked=true where oid=$1", f.ID)
 	r.exec("update orders set status='refunded' where id=$1", f.ID)
 	if r.exec("update transactions set status='refunded' where oid=$1 and status='captured'", f.ID) > 0 {

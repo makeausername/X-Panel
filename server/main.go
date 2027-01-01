@@ -40,6 +40,9 @@ var localSchema string
 //go:embed migrations/007_device_keys.sql
 var deviceSchema string
 
+//go:embed migrations/008_operations.sql
+var commerceSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -63,7 +66,10 @@ type request struct {
 	session             string
 }
 type fields struct {
-	Design string
+	Design     string
+	Direction  string
+	FirstOnly  *bool
+	RewardDays *int
 
 	CpuMs, DiskFree int64
 	Known           map[int64]string
@@ -218,11 +224,15 @@ func (a *app) handle(c *gin.Context) {
 	r.q = store.New(tx)
 	var data M
 	if r.area == "" {
-		if !write {
+		if !write && c.Request.URL.Path == "/api/user/subscription" {
+			data = r.subscription()
+		} else if !write {
 			r.publicPage()
 			return
 		}
-		data = r.syncAgent(c.Param("kind"))
+		if write {
+			data = r.syncAgent(c.Param("kind"))
+		}
 	} else {
 		valid(r.area == "admin" || r.area == "user")
 		r.identify()
@@ -270,7 +280,7 @@ func (a *app) router() http.Handler {
 		c.Header("Referrer-Policy", "no-referrer")
 		if a.gateway != nil {
 			if a.edge != "" && c.Request.Host == a.gateway.portal {
-				connect += " https://" + a.edge
+				connect += " https://" + strings.ReplaceAll(a.edge, ",", " https://")
 			}
 			if !a.gateway.route(c, a.edge != "") {
 				return
@@ -320,6 +330,7 @@ func (a *app) router() http.Handler {
 	g.POST("/api/:area/action/:action", a.handle)
 	if !a.rehearsal || a.edge != "" {
 		g.POST("/sync/v1/:kind", a.handle)
+		g.GET("/api/user/subscription", a.handle)
 	}
 	g.Static("/assets", "./dist/assets")
 	for _, p := range append([]string{"/api/public/site", "/site-icon", "/site-share", "/sitemap.xml", "/robots.txt"}, paths...) {

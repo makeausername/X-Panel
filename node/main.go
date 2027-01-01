@@ -55,7 +55,7 @@ func syncOnce(path, key string) error {
 		port = 443
 		build = "0.4.0"
 	}
-	cfg, err := agent.Post("node", key, agent.Report{Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	cfg, err := agent.Post("node", key, agent.Report{Name: os.Getenv("XP_EDGE_HOST"), Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func main() {
 		}
 	}
 	if enroll != "" {
-		cfg, err := agent.Post("enroll", enroll, agent.Report{})
+		cfg, err := agent.Post("enroll", enroll, agent.Report{Name: os.Getenv("XP_EDGE_HOST")})
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 16 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := http.Server{ReadTimeout: 15 * time.Second, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 16 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
 		if r.URL.Path == "/content" {
 			serveContent(w, r, dir, key, s)

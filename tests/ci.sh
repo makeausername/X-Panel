@@ -49,6 +49,9 @@ npm test
 node tests/store.mjs
 node tests/recovery.mjs
 stop
+start --test verify
+node tests/business.mjs
+stop
 start --fresh first-run-ci
 node tests/onboarding.mjs
 stop

@@ -49,6 +49,7 @@ export interface Order {
   coupon: string;
 }
 export interface Service {
+  billed?: number;
   anchor_day: number;
   oid: number;
   uid: number;
@@ -174,7 +175,18 @@ export interface State {
     decision: string;
     updated: string;
   }[];
+  traffic?: {
+    day: string;
+    node: number;
+    uploaded: number;
+    downloaded: number;
+    billed: number;
+    raw_mib: number;
+    batches: number;
+  }[];
   usage?: {
+    device?: number;
+    direction?: string;
     node: number;
     uid: number;
     source: string;
@@ -194,6 +206,7 @@ export interface State {
   }[];
   online?: { node: number; uid: number; device: number; seen: string }[];
   locations?: {
+    available: boolean;
     id: number;
     name: string;
     region: string;
@@ -212,6 +225,8 @@ export interface State {
     threshold: number;
     bonus: number;
     reward: number;
+    first_only: boolean;
+    reward_days: number;
     signup_group: string;
     signup_invite: boolean;
     channels: string;
@@ -246,6 +261,7 @@ export interface State {
   siteURL?: string;
   walletSales?: { total: number; currency: string }[];
   edgeHost?: string;
+  edgeHosts?: string[];
   setup: boolean;
   time: string;
   me?: Account[];
@@ -259,6 +275,8 @@ export interface State {
     };
     bonus: number;
     reward: number;
+    first_only: boolean;
+    reward_days: number;
     signup_invite: boolean;
     policy: string;
     policy_en: string;
@@ -318,7 +336,17 @@ export interface State {
   wallet?: { currency: string; balance: number }[];
   periods?: { oid: number; starts: string; ends: string; revoked: boolean }[];
   history?: { day: string; mib: number }[];
-  devices?: { id: number; label: string; created: string }[];
+  devices?: {
+    id: number;
+    label: string;
+    created: string;
+    issued?: string;
+    linked: boolean;
+  }[];
+  inviteCode?: string;
+  conversions?: number;
+  rewardTotals?: { currency: string; total: number }[];
+  dayCredits?: { total: number; redeemed: boolean }[];
   invites?: number;
   payments?: {
     reference: string;
@@ -351,6 +379,8 @@ export interface State {
 }
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
+  url?: string;
+  nodes?: { id: number; name: string; endpoint: string }[];
   endpoint?: string;
   token?: string;
   device?: number;

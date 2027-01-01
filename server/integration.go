@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -12,7 +13,7 @@ func integrationAction(area, action string) bool {
 	}
 	if area == "user" {
 		switch action {
-		case "register", "reset", "closure", "ticket", "appeal", "profile", "redeem", "checkin", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
+		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "revokeDevice", "redeem", "checkin", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
 			return true
 		}
 	}
@@ -44,27 +45,42 @@ func (r *request) testCode() M {
 	return M{"secret": code}
 }
 
+func (r *request) allowsEdge(name string) bool {
+	return name != "" && slices.Contains(strings.Split(r.edge, ","), name)
+}
+
+func (r *request) reportHost() string {
+	name := r.in.Name
+	// v1 agents can only report the original endpoint.
+	if name == "" {
+		name, _, _ = strings.Cut(r.edge, ",")
+	}
+	allowed(r.allowsEdge(name))
+	return name
+}
+
 // Row locks serialise registration with revocation. The configured endpoint
 // is never taken from mutable storefront data or an agent request.
 func (r *request) enrollEdge(token string) M {
 	next := random(32)
-	allowed(r.exec("update nodes set enrolled=true,expires=now(),digest=$1,port=443 where name=$2 and digest=$3 and expires>now() and not enrolled and not revoked", hash(next), r.edge, hash(token)) == 1)
+	allowed(r.exec("update nodes set enrolled=true,expires=now(),digest=$1,port=443 where name=$2 and digest=$3 and expires>now() and not enrolled and not revoked", hash(next), r.reportHost(), hash(token)) == 1)
 	return M{"token": next}
 }
 
 func (r *request) edgeProbe() {
 	valid(r.in.Port == 443)
-	require(r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='external' where name=$3 and enrolled and not revoked", r.in.Reachable, r.in.Latency, r.edge) == 1, 409, "offline")
+	require(r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='external' where name=$3 and enrolled and not revoked", r.in.Reachable, r.in.Latency, r.reportHost()) == 1, 409, "offline")
 }
 
 func (r *request) requireEdge(group string) {
 	if r.edge != "" {
-		require(r.count("select count(*) from (select id from nodes where name=$1 and group_name=$2 and enrolled and not revoked and not maintenance and running and reachable and applied=revision and (retired_at is null or retired_at>now()) and checked>now()-interval '45 seconds' and heartbeat>now()-interval '45 seconds' for share) ready", r.edge, group) == 1, 409, "offline")
+		require(r.count("select count(*) from (select n.id from nodes n where n.name=any(string_to_array($1,',')) and n.group_name=$2 and "+deliverable+" for share) ready", r.edge, group) > 0, 409, "offline")
 	}
 }
 
 const integrationGrants = `
-GRANT UPDATE(profile_digest) ON devices TO xp_runtime;
+GRANT UPDATE(profile_digest,feed_digest,issued) ON devices TO xp_runtime;
+GRANT INSERT,UPDATE ON referral_days TO xp_runtime;
 GRANT INSERT ON mailbox,plans,coupons,orders,ledger,periods,devices,credentials,tickets,replies,nodes,usage_batches,reminders,observations,articles,alerts,wallet_ops,gift_cards,refund_cases,transfers,accesses,incidents,outbox,assets TO xp_runtime;
 GRANT UPDATE ON accounts,settings,plans,coupons,orders,periods,credentials,tickets,nodes,articles,alerts,gift_cards,refund_cases,transfers,incidents,tasks,outbox,assets TO xp_runtime;
 GRANT DELETE ON mailbox,devices,observations,outbox TO xp_runtime;

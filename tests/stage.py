@@ -271,6 +271,16 @@ class Lifecycle(unittest.TestCase):
                 def sync(kind, key, status=200, **data):
                     return json.loads(call(api, "/sync/v1/" + kind, status, data, bearer=key)[0])
 
+                command("install", "--edge-host", "node.shop.test,node.shop.test", success=False)
+                command("install", "--edge-host", "node.shop.test,other.shop.test")
+                hosts = json.loads(call(admin, "/api/admin/state", cookie=cookie)[0])["edgeHosts"]
+                self.assertEqual(hosts, ["node.shop.test", "other.shop.test"])
+                extra = manage("node", name=hosts[1], group="default")
+                sync("enroll", extra["secret"], 403, name=hosts[0])
+                extra_key = sync("enroll", extra["secret"], name=hosts[1])["token"]
+                sync("node", extra_key, 403, port=443, name=hosts[0])
+                extra_rev = sync("node", extra_key, port=443, name=hosts[1], running=True)["revision"]
+                sync("node", extra_key, port=443, name=hosts[1], running=True, revision=extra_rev)
                 node = manage("node", name="node.shop.test", group="default")
                 key = sync("enroll", node["secret"])["token"]
                 sync("enroll", node["secret"], 403)
@@ -315,8 +325,20 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(state()["wallet"][0]["balance"],400)
                 act("device",name="Test")
                 device = state()["devices"][0]["id"]
+                sync("probe", probe, reachable=True, name=hosts[1], port=443, latency=7)
+                feed = act("feed", password=password, device=device)
+                endpoint = "/api/user/subscription"
+                def read_feed():
+                    return json.loads(call(portal, endpoint, bearer=feed["secret"])[0])
+                self.assertEqual({n["name"] for n in read_feed()["nodes"]}, set(hosts))
+                sync("probe", probe, reachable=False, name=hosts[1], port=443, latency=5)
+                self.assertEqual([n["name"] for n in read_feed()["nodes"]], hosts[:1])
+                call(portal, endpoint, 403, cookie=session)
                 profile = act("profile",password=password,kind="json",device=device,node=node["id"])
+                call(portal, endpoint, 403, bearer=feed["secret"])
                 self.assertEqual(profile["endpoint"],"https://node.shop.test/content")
+                sync("probe", probe, reachable=False, name=hosts[1], port=443, latency=5)
+                sync("probe", probe, 403, reachable=True, name="unknown.shop.test", port=443)
                 act("device",name="Tablet")
                 tablet=state()["devices"][0]["id"]
                 act("profile",password=password,kind="json",device=tablet,node=node["id"])

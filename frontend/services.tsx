@@ -138,13 +138,14 @@ export function Subscriptions(props: PageProps) {
   const devices = s.devices ?? [],
     [selection, choose] = useState(0);
   const device = devices.find((x) => x.id === selection)?.id ?? devices[0]?.id;
-  async function test() {
+  async function test(upload = false) {
     if (!profile?.endpoint || !profile.token || busy) return;
     pending(true);
     show("");
     try {
       const r = await fetch(profile.endpoint, {
         method: "POST",
+        body: upload ? new Uint8Array(1048576) : undefined,
         credentials: "omit",
         redirect: "error",
         headers: {
@@ -153,11 +154,50 @@ export function Subscriptions(props: PageProps) {
         },
         signal: AbortSignal.timeout(15000),
       });
-      if (!r.ok || (await r.arrayBuffer()).byteLength !== 1048576)
+      if (
+        upload
+          ? r.status !== 204
+          : !r.ok || (await r.arrayBuffer()).byteLength !== 1048576
+      )
         throw Error();
-      show("contentOK");
+      show(upload ? "uploadDone" : "contentOK");
     } catch {
       show("testFailed");
+    } finally {
+      pending(false);
+    }
+  }
+  async function refresh() {
+    if (!profile?.url || !profile.secret || busy) return;
+    pending(true);
+    show("");
+    try {
+      const res = await fetch("/api/user/subscription", {
+        headers: { Authorization: "Bearer " + profile.secret },
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) throw Error();
+      const update: Result = await res.json();
+      if (
+        !update.nodes?.length ||
+        update.device !== profile.device ||
+        !update.token
+      )
+        throw Error();
+      const selected =
+        update.nodes.find((n) => n.endpoint === profile.endpoint) ??
+        update.nodes[0];
+      set((current) =>
+        current?.secret === profile.secret
+          ? { ...profile, ...update, endpoint: selected.endpoint }
+          : current,
+      );
+      show("feedUpdated");
+    } catch {
+      show("feedError");
     } finally {
       pending(false);
     }
@@ -213,6 +253,42 @@ export function Subscriptions(props: PageProps) {
               <option value="json">JSON</option>
               <option value="yaml">YAML</option>
             </select>
+            <Button
+              variant="outline"
+              disabled={!s.locations?.some((x) => x.available)}
+              onClick={() =>
+                ask({
+                  title: "feed",
+                  action: "feed",
+                  fields: [pass],
+                  hint: t("deviceWarning"),
+                  data: { device },
+                  after: (v) => {
+                    set({ ...v, endpoint: v.nodes?.[0]?.endpoint });
+                    show("syncHint");
+                  },
+                })
+              }
+            >
+              {t("feed")}
+            </Button>
+            {devices.find((x) => x.id === device)?.issued && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  ask({
+                    title: "revokeDevice",
+                    action: "revokeDevice",
+                    hint: t("revokeHint"),
+                    fields: [pass],
+                    data: { device },
+                    after: () => set(undefined),
+                  })
+                }
+              >
+                {t("revokeDevice")}
+              </Button>
+            )}
           </div>
         )}
         <Table
@@ -241,7 +317,9 @@ export function Subscriptions(props: PageProps) {
                       : !x.observed
                         ? "unknown"
                         : x.reachable
-                          ? "normal"
+                          ? x.available
+                            ? "normal"
+                            : "limit"
                           : "down"
               }
             />,
@@ -250,6 +328,7 @@ export function Subscriptions(props: PageProps) {
               variant="outline"
               disabled={
                 !device ||
+                !x.available ||
                 !x.fresh ||
                 x.maintenance ||
                 !x.synced ||
@@ -275,13 +354,54 @@ export function Subscriptions(props: PageProps) {
           ])}
         />
       </Panel>
-      {profile?.secret && (
-        <Panel title={s.integration ? "integrationFile" : "localFile"}>
+      {profile?.secret && profile.device === device && (
+        <Panel
+          title={
+            profile.url
+              ? "feed"
+              : s.integration
+                ? "integrationFile"
+                : "localFile"
+          }
+        >
+          {profile.url && (
+            <>
+              <p>{t("feedHelp")}</p>
+              <div className="actions">
+                <select
+                  aria-label={t("node")}
+                  value={profile.endpoint}
+                  disabled={busy}
+                  onChange={(e) =>
+                    set({ ...profile, endpoint: e.target.value })
+                  }
+                >
+                  {profile.nodes?.map((n) => (
+                    <option key={n.id} value={n.endpoint}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="outline" disabled={busy} onClick={refresh}>
+                  {t("refreshFeed")}
+                </Button>
+              </div>
+              <Secret value={profile.url} />
+              <p>{t("refreshKey")}</p>
+            </>
+          )}
           <Secret value={profile.secret} />
           <div className="actions">
-            <Button onClick={save}>{t("download")}</Button>
-            <Button variant="outline" disabled={busy} onClick={test}>
+            {!profile.url && <Button onClick={save}>{t("download")}</Button>}
+            <Button variant="outline" disabled={busy} onClick={() => test()}>
               {t(busy ? "loading" : "testTransfer")}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => test(true)}
+            >
+              {t("testUpload")}
             </Button>
             <Button variant="ghost" onClick={() => set(undefined)}>
               {t("close")}

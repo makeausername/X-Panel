@@ -430,7 +430,8 @@ export function Network(props: PageProps) {
               ))}
             </div>
             {can &&
-              (!n.revoked || (s.integration && n.name === s.edgeHost)) && (
+              (!n.revoked ||
+                (s.integration && s.edgeHosts?.includes(n.name))) && (
                 <div className="actions">
                   {!n.revoked && (
                     <Button
@@ -537,6 +538,8 @@ export function Jobs({ s, ask }: PageProps) {
                 fields: [
                   num("threshold", "threshold", p.threshold),
                   num("reward", "rewardPercent", p.reward),
+                  ["firstOnly", "firstOnly", p.first_only, "checkbox"],
+                  num("rewardDays", "dayBonus", p.reward_days),
                   num("bonus", "bonus", p.bonus),
                   ["segment", "signupGroup", p.signup_group],
                   ["inviteOnly", "inviteOnly", p.signup_invite, "checkbox"],
@@ -554,7 +557,8 @@ export function Jobs({ s, ask }: PageProps) {
         <div className="dataStrip">
           {[
             ["threshold", p.threshold + "%"],
-            ["rewardPercent", p.reward + "%"],
+            ["rewardPercent", p.reward_days ? "—" : p.reward + "%"],
+            ["dayBonus", p.reward_days],
             ["signupGroup", p.signup_group],
             ["channelName", t(p.channels)],
             ["cleanupCount", s.cleanupCount],

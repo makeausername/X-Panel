@@ -19,9 +19,11 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
+	Name                                   string `json:"name,omitempty"`
 	Known                                  map[int64]string
 	CpuMs, DiskFree                        int64
 	Port, Latency, Memory, Backlog, Device int64
+	Direction                              string `json:",omitempty"`
 	Build, Token                           string
 	Sample
 	Revision           int64

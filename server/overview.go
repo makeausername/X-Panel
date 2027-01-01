@@ -9,12 +9,19 @@ func (r *request) extendedState(d M, admin bool) {
 		d["incidents"] = r.list("select * from incidents where $1 or uid=$2 order by updated desc limit 200", admin, uid)
 	}
 	if !admin || r.can("tech audit") {
+		d["traffic"] = r.list(`select date(b.happened at time zone s.timezone) as day,b.node,
+ coalesce(sum(raw_mib) filter(where direction='upload'),0) uploaded,
+ coalesce(sum(raw_mib) filter(where direction='download'),0) downloaded,
+ sum(raw_mib) raw_mib,round(sum(hundredths)/100.0,2) billed,count(*) batches
+ from traffic_detail b cross join settings s where ($1 or uid=$2)
+ and happened >= ((date(now() at time zone s.timezone)-30)::timestamp at time zone s.timezone)
+ group by 1,2 order by 1 desc,2 limit 3100`, admin, uid)
 		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
-		d["usage"] = r.list("select node,uid,source,coalesce(raw_mib,mib) raw_mib,round(hundredths/100.0,2) as mib,rate,happened,created from rated_usage where $1 or uid=$2 order by created desc limit 100", admin, uid)
+		d["usage"] = r.list("select node,uid,device,direction,source,raw_mib,round(hundredths/100.0,2) as mib,rate,happened,created from traffic_detail where $1 or uid=$2 order by created desc limit 100", admin, uid)
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {
-		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join active_service s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,coalesce("+deliverable+",false) and s.units+n.rate<=s.quota*100 as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join service_meter s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
 		return
 	}
 	if r.can("finance audit") {
@@ -33,7 +40,7 @@ func (r *request) extendedState(d M, admin bool) {
 		d["agents"] = r.list("select id,email from accounts where role in ('owner','support') and not suspended order by id")
 	}
 	if r.can("") {
-		d["policySettings"] = r.list("select reward,bonus,threshold,signup_group,signup_invite,channels,previous_brand is not null as rollback from settings")
+		d["policySettings"] = r.list("select reward,first_only,reward_days,bonus,threshold,signup_group,signup_invite,channels,previous_brand is not null as rollback from settings")
 		d["tasks"] = r.list("select * from tasks order by name")
 		d["outbox"] = r.list("select * from outbox order by id desc limit 150")
 		d["cleanupCount"] = r.count("select count(*) from outbox where sent<now()-interval '30 days'")

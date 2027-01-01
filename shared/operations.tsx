@@ -162,6 +162,41 @@ export function Records({ s }: PageProps) {
   return (
     <>
       <Panel
+        title="trafficSummary"
+        tools={
+          <Button
+            variant="outline"
+            onClick={() => download("traffic", s.traffic)}
+          >
+            {t("downloadData")}
+          </Button>
+        }
+      >
+        <p>
+          {s.settings[0].timezone} · {t("trafficNote")}
+        </p>
+        <Table
+          heads={[
+            "time",
+            "ID",
+            "uploaded",
+            "downloaded",
+            "rawUsage",
+            "charged",
+            "batches",
+          ]}
+          rows={(s.traffic ?? []).map((x) => [
+            x.day,
+            x.node,
+            dataSize(x.uploaded),
+            dataSize(x.downloaded),
+            dataSize(x.raw_mib),
+            dataSize(x.billed),
+            x.batches,
+          ])}
+        />
+      </Panel>
+      <Panel
         title="metering"
         tools={
           <Button variant="outline" onClick={() => download("usage", s.usage)}>
@@ -175,6 +210,8 @@ export function Records({ s }: PageProps) {
             "ID",
             "UID",
             "origin",
+            "devices",
+            "direction",
             "rawUsage",
             "multiplier",
             "charged",
@@ -188,6 +225,14 @@ export function Records({ s }: PageProps) {
               s.integration && x.source === "transfer"
                 ? "networkTransfer"
                 : x.source,
+            ),
+            x.device ?? "—",
+            t(
+              x.direction === "upload"
+                ? "uploaded"
+                : x.direction === "download"
+                  ? "downloaded"
+                  : "unknown",
             ),
             dataSize(x.raw_mib),
             x.rate / 100 + "×",

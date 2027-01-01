@@ -65,7 +65,8 @@ func (r *request) operate() M {
 			require(r.exec("update settings set branding=previous_brand->'branding',name=previous_brand->>'name',color=previous_brand->>'color',notice_version=notice_version+case when notice<>previous_brand->>'notice' or notice_en<>previous_brand->>'notice_en' then 1 else 0 end,notice=coalesce(previous_brand->>'notice',notice),notice_en=coalesce(previous_brand->>'notice_en',notice_en),policy=coalesce(previous_brand->>'policy',policy),policy_en=coalesce(previous_brand->>'policy_en',policy_en),previous_brand=null where previous_brand is not null") == 1, 409, "changed")
 		case "policySettings":
 			valid(f.Threshold >= 1 && f.Threshold <= 100 && f.Reward >= 0 && f.Reward <= 100 && f.Bonus >= 0 && f.Bonus <= 10000 && safeCode.MatchString(f.Segment) && (f.Channel == "mail" || f.Channel == "telegram"))
-			r.exec("update settings set threshold=$1,reward=$2,bonus=$3,signup_group=$4,signup_invite=$5,channels=$6", f.Threshold, f.Reward, f.Bonus, f.Segment, f.InviteOnly, f.Channel)
+			valid(f.RewardDays == nil || *f.RewardDays >= 0 && *f.RewardDays <= 365)
+			r.exec("update settings set threshold=$1,reward=$2,bonus=$3,signup_group=$4,signup_invite=$5,channels=$6,first_only=coalesce($7,first_only),reward_days=coalesce($8,reward_days)", f.Threshold, f.Reward, f.Bonus, f.Segment, f.InviteOnly, f.Channel, f.FirstOnly, f.RewardDays)
 		case "job", "schedule":
 			_, ok := taskSQL[f.Kind]
 			valid(ok)

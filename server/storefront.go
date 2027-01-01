@@ -262,8 +262,8 @@ func (r *request) publicPage() {
 	path := c.Request.URL.Path
 	_, d := r.readDesign("published")
 	if path == "/" {
-		if n, e := strconv.ParseInt(c.Query("ref"), 10, 64); e == nil && n > 0 {
-			c.Redirect(302, "/register?ref="+strconv.FormatInt(n, 10))
+		if ref := invitation(c.Query("ref")); ref != "" {
+			c.Redirect(302, "/register?ref="+ref)
 			return
 		}
 	}

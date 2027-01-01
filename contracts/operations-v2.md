@@ -1,0 +1,9 @@
+# C10 运营接口 / Operations v2
+
+补充 v1，保留原设备 JSON/YAML、已生效服务、数字邀请及旧节点回执。已轮换邀请码的账户不再接受旧数字 ID。奖励按下单快照，不追溯重算。迁移前备份，先升级面板再开通新节点功能。回退前停止新写入、核对未确认计量与奖励流水，使用配套备份和镜像恢复并核对增量。
+
+- User POST /api/user/action/feed with password and device issues a one-time display of an update credential. GET /api/user/subscription accepts Authorization Bearer only, no cookies, parameters or URL secrets. It returns live service, cycle, expiry, remaining allowance and eligible endpoints. Never log or cache the credential. Revoking a device or resetting its profile invalidates both tokens. 403 for invalid or revoked access, 409 for unavailable service. Never automatically repeat issuance.
+- User rotateInvite requires password. Register accepts ref or legacy uid, never conflicting values. Snapshot exposes aggregate signups and conversions without invitee email. Percent rewards use currency minor units. Optional first-paid subscription day rewards are credited once and redeemed on a subsequent paid term. Refunds reverse pending rewards and block already spent reversals for review.
+- Node claim optionally supplies direction upload/download for bounded 1 MiB objects. Old agents default to download. Rated units are hundredths of MiB. Commit the original claim's device, direction and multiplier with its batch, deduplicate on node and batch. Preserve historical samples as unclassified. Report dates in the merchant timezone.
+- For HTTPS integration, append hosts to the existing ordered --edge-host value with commas (up to 16 unique domains). Node enrollment, heartbeat and probe reports include name. Legacy agents without name bind to the first host only. Only the operator configuration determines probe targets. Credentials are independent.
+- Payment and mail adapters remain disabled unless explicitly supplied. No public provider callback or real send in isolated installations. See docs/OPERATIONS.md for the delivery boundary.

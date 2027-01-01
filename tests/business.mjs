@@ -1,0 +1,207 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { setTimeout as wait } from "node:timers/promises";
+import { otp } from "./otp.mjs";
+const base = "http://127.0.0.1:4285",
+  dir = ".local/verify/";
+const { owner, secret } = JSON.parse(
+  readFileSync(dir + "browser.json", "utf8"),
+);
+const pw = { password: owner.password };
+function client(area = "user") {
+  let cookie = "";
+  return async (action = "", body = {}, status = 200) => {
+    const r = await fetch(
+      base + "/api/" + area + "/" + (action ? "action/" + action : "state"),
+      {
+        method: action ? "POST" : "GET",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/json",
+          "X-Panel": "local",
+        },
+        body: action ? JSON.stringify(body) : undefined,
+      },
+    );
+    const v = await r.json();
+    cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    if (status)
+      assert.equal(
+        r.status,
+        status,
+        area + " " + action + " " + (v.error ?? ""),
+      );
+    return v;
+  };
+}
+const admin = client("admin");
+if ((await admin("login", { ...owner, code: otp(secret) }, 0)).error) {
+  await wait(31000);
+  await admin("login", { ...owner, code: otp(secret) });
+}
+const config = (await admin()).policySettings[0];
+const setPolicy = (options = {}) =>
+  admin("policySettings", {
+    ...pw,
+    bonus: config.bonus,
+    reward: config.reward,
+    threshold: config.threshold,
+    segment: config.signup_group,
+    inviteOnly: config.signup_invite,
+    firstOnly: config.first_only,
+    rewardDays: config.reward_days,
+    channel: config.channels,
+    ...options,
+  });
+const signup = async (ref = "", bad = "") => {
+  const c = client(),
+    email = randomUUID() + "@example.invalid",
+    password = randomUUID();
+  await c("code", { email, purpose: "register" });
+  const data = {
+    email,
+    password,
+    accepted: true,
+    ref,
+    code: readFileSync(dir + "inbox.txt", "utf8")
+      .trim()
+      .split(" ")
+      .at(-1),
+  };
+  if (bad) await c("register", { ...data, ref: bad }, 403);
+  await c("register", data);
+  return { c, password };
+};
+const eventually = async (fn) => {
+  for (let i = 0; i < 35; i++) {
+    if (await fn()) return;
+    await wait(500);
+  }
+  assert.fail("timeout waiting for " + String(fn).slice(0, 80));
+};
+try {
+  await setPolicy({
+    reward: 10,
+    firstOnly: true,
+    rewardDays: 0,
+    inviteOnly: false,
+  });
+  const { c: parent, password: parentPW } = await signup();
+  const old = (await parent()).inviteCode;
+  assert.ok(old.length === 33);
+  await parent("rotateInvite", { password: parentPW });
+  const code = (await parent()).inviteCode;
+  assert.ok(old !== code);
+  await setPolicy({
+    reward: 10,
+    firstOnly: true,
+    rewardDays: 0,
+    inviteOnly: true,
+  });
+  const { c: user, password } = await signup(code, old);
+  assert.equal((await parent()).invites, 1);
+  const item = await admin("plan", {
+    name: "运营验证",
+    en: "Business",
+    price: 1234,
+    months: 1,
+    quota: 10,
+    devices: 3,
+    speed: 100,
+    group: "default",
+    currency: "USD",
+  });
+  const req = { id: item.id, revision: 1, key: randomUUID() };
+  const order = await user("order", req);
+  await user("order", { ...req, coupon: "another" }, 409);
+  const stale = await user("order", { ...req, key: randomUUID() });
+  await setPolicy({ firstOnly: true, rewardDays: 30, inviteOnly: true });
+  await Promise.all([user("pay", order), user("pay", order)]);
+  await user("pay", stale, 409);
+  await user("cancel", stale);
+  assert.equal((await parent()).rewardTotals[0].total, 123);
+  assert.equal((await parent()).conversions, 1);
+  const next = await user("order", { ...req, key: randomUUID() });
+  await user("pay", next);
+  assert.equal((await parent()).dayCredits.length, 0);
+  await admin("refund", { id: next.id, note: "return", ...pw });
+  const { c: second } = await signup(code, String((await parent()).me[0].id));
+  const dayOrder = await second("order", { ...req, key: randomUUID() });
+  await second("pay", dayOrder);
+  assert.equal((await parent()).dayCredits[0].total, 30);
+  const purchase = await parent("order", { ...req, key: randomUUID() });
+  await parent("pay", purchase);
+  const term = (await parent()).services[0];
+  assert.ok(Date.parse(term.ends) - Date.parse(term.starts) >= 58 * 86400000);
+  await admin("refund", { ...dayOrder, note: "held", ...pw }, 409);
+  await admin("refund", { ...purchase, note: "return", ...pw });
+  await admin("refund", { ...dayOrder, note: "return", ...pw });
+  assert.equal((await parent()).dayCredits.length, 0);
+  console.log(
+    "PASS invitation rotation, immutable paid policy, first-only rewards, extra days and reversals",
+  );
+  await user("device", { name: "Demo" });
+  const device = (await user()).devices[0].id;
+  await parent("feed", { device, password: parentPW }, 403);
+  const feed = await user("feed", { device, password });
+  assert.equal(feed.url, base + "/api/user/subscription");
+  async function pull(secret = feed.secret, status = 200) {
+    const r = await fetch(feed.url, {
+      headers: { Authorization: "Bearer " + secret },
+    });
+    assert.equal(r.status, status);
+    assert.ok(r.headers.get("Cache-Control").includes("no-store"));
+    return r.json();
+  }
+  await pull("x".repeat(64), 403);
+  const sub = await pull();
+  assert.ok(sub.token !== feed.secret && sub.token === (await pull()).token);
+  assert.equal(sub.device, device);
+  assert.equal(sub.nodes[0].endpoint, "http://127.0.0.1:4286/content");
+  const post = async (length = 0) =>
+    fetch(sub.nodes[0].endpoint, {
+      method: "POST",
+      headers: {
+        "X-Device": String(device),
+        Authorization: "Bearer " + sub.token,
+      },
+      body: length ? Buffer.alloc(length) : undefined,
+    });
+  await wait(4200);
+  assert.equal((await post(2048)).status, 400);
+  assert.equal((await post(1048576)).status, 204);
+  await eventually(async () => (await user()).traffic[0]?.uploaded === 1);
+  assert.equal((await pull()).used_hundredths, sub.nodes[0].rate);
+  const res = await post();
+  assert.equal(res.status, 200);
+  assert.equal((await res.arrayBuffer()).byteLength, 1048576);
+  await eventually(async () => (await user()).usage.length === 2);
+  const state = await user();
+  assert.equal(
+    state.traffic.reduce((n, x) => n + x.raw_mib, 0),
+    2,
+  );
+  assert.equal(state.usage[0].device, device);
+  assert.equal(state.services[0].billed, (2 * sub.nodes[0].rate) / 100);
+  assert.ok(!JSON.stringify(state).includes(feed.secret));
+  const renewal = await user("order", { ...req, key: randomUUID() });
+  await user("pay", renewal);
+  const paid = (await user()).services[0];
+  assert.ok(Date.parse(paid.paid_until) > Date.parse(paid.ends));
+  assert.equal(paid.billed, state.services[0].billed);
+  assert.equal(paid.cycle_start, state.services[0].cycle_start);
+  await admin("refund", { ...order, note: "wrong order", ...pw }, 409);
+  await admin("refund", { ...renewal, note: "return", ...pw });
+  await user("revokeDevice", { password, device });
+  await pull(feed.secret, 403);
+  assert.notEqual((await post()).status, 200);
+  await admin("refund", { ...order, note: "return", ...pw });
+  assert.equal((await parent()).rewardTotals[0].total, 0);
+  assert.equal((await parent()).conversions, 0);
+  console.log(
+    "PASS subscription refresh, access isolation, upload/download, daily totals and revocation",
+  );
+} finally {
+  await setPolicy();
+}

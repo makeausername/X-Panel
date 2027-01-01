@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -82,7 +83,16 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 		w.WriteHeader(403)
 		return
 	}
-	cfg, err := agent.Post("claim", key, agent.Report{Device: device, Token: token})
+	upload := r.ContentLength == 1<<20
+	if !upload && r.ContentLength != 0 {
+		w.WriteHeader(400)
+		return
+	}
+	direction := "download"
+	if upload {
+		direction = "upload"
+	}
+	cfg, err := agent.Post("claim", key, agent.Report{Device: device, Token: token, Direction: direction})
 	if err != nil || cfg.Speed < 1 || !strings.HasPrefix(cfg.Batch, "local-") || len(cfg.Batch) != 38 {
 		w.WriteHeader(409)
 		return
@@ -100,7 +110,9 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 	}
 	defer os.Remove(temp)
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", "1048576")
+	if !upload {
+		w.Header().Set("Content-Length", "1048576")
+	}
 	buf := make([]byte, 32768)
 	start := time.Now()
 	for i := 1; i <= 32; i++ {
@@ -112,12 +124,23 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 			case <-time.After(d):
 			}
 		}
-		if n, err := w.Write(buf); err != nil || n != len(buf) {
+		if upload {
+			if _, err := io.ReadFull(r.Body, buf); err != nil {
+				w.WriteHeader(400)
+				return
+			}
+		} else if n, err := w.Write(buf); err != nil || n != len(buf) {
 			return
 		}
 	}
 	if err = os.Rename(temp, filepath.Join(dir, cfg.Batch+".ack")); err != nil {
 		log.Print("receipt promotion failed")
+		if upload {
+			w.WriteHeader(503)
+		}
 		return
+	}
+	if upload {
+		w.WriteHeader(204)
 	}
 }

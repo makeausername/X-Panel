@@ -21,7 +21,9 @@ func (r *request) quote(p store.Plan) (kind string, amount int64, parent, cycle 
 	}
 	check(err)
 	if p.ID == active && !p.Addon {
-		require(p.Currency == currency, 409, "otherplan")
+		// A catalog edit must not silently downgrade an early renewal.
+		require(p.Currency == currency && group == p.GroupName && int64(p.Months) == months &&
+			p.Quota >= quota && int64(p.Speed) >= speed && int64(p.Devices) >= devices, 409, "otherplan")
 		return "subscription", p.Price, nil, nil
 	}
 	require(currency == p.Currency && group == p.GroupName, 409, "otherplan")
@@ -37,7 +39,11 @@ func (r *request) quote(p store.Plan) (kind string, amount int64, parent, cycle 
 }
 func (r *request) validateTarget(id, uid, plan int64, kind string) {
 	if kind == "subscription" {
-		require(r.count("select count(*) from active_service where uid=$1 and plan<>$2", uid, plan) == 0, 409, "otherplan")
+		// An unpaid renewal cannot outlive the service it was quoted against.
+		// Legacy orders lack renewal_of and retain their original behavior.
+		require(r.count(`select count(*) from orders o left join active_service s on s.uid=o.uid
+ where o.id=$1 and o.uid=$2 and (s.plan is null or s.plan=$3)
+ and (not(o.snapshot ? 'renewal_of') or (o.snapshot->>'renewal_of')::bigint is not distinct from s.oid)`, id, uid, plan) == 1, 409, "otherplan")
 		return
 	}
 	require(r.count(`select count(*) from orders o join active_service s on s.oid=o.parent and s.uid=o.uid and s.cycle_start=o.cycle

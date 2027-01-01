@@ -457,7 +457,7 @@ function Admin(props: PageProps) {
                       title: "enroll",
                       hint: t("enrollHint"),
                       fields: [
-                        ["name", "name", s.edgeHost],
+                        ["name", "name", s.edgeHost, s.edgeHosts],
                         ["group", "group", "default"],
                         pass,
                       ],

@@ -315,8 +315,13 @@ def verify(home, cfg):
 def edge_config(home, cfg, host="", create=False):
     root = home / "integration"
     bad = "联调配置异常 / Check edge host and probe key"
+    def allowed(value):
+        hosts = value.split(",")
+        return (cfg["api"] and len(hosts) <= 16 and len(set(hosts)) == len(hosts)
+                and all(domain(entry) and entry not in names(cfg) for entry in hosts))
+
     if host:
-        require(domain(host) and host not in names(cfg) and cfg["api"], bad)
+        require(allowed(host), bad)
     if create and host and not root.exists():
         temp = Path(tempfile.mkdtemp(prefix=".edge-", dir=home))
         write_new(temp / "host", host, 0)
@@ -325,12 +330,19 @@ def edge_config(home, cfg, host="", create=False):
     if not root.exists():
         return ""
     require(not root.is_symlink() and root.stat().st_uid == 0, bad)
-    stored = (root / "host").read_text()
+    path = root / "host"
+    require(path.is_file() and not path.is_symlink() and path.stat().st_uid == 0, bad)
+    stored = path.read_text()
     key = root / "probe"
-    require(domain(stored) and stored not in names(cfg) and cfg["api"]
-            and (not host or stored == host) and key.is_file() and not key.is_symlink()
+    require(allowed(stored)
+            and (not host or stored == host or host.startswith(stored + ",")) and key.is_file() and not key.is_symlink()
             and key.stat().st_uid == 10001 and stat.S_IMODE(key.stat().st_mode) == 0o600
             and re.fullmatch("[a-f0-9]{64}", key.read_text()), bad)
+    if create and host and host != stored:
+        temp = root / (".host-" + secrets.token_hex(12))
+        write_new(temp, host, 0)
+        os.replace(temp, path)
+        return host
     return stored
 
 
@@ -494,7 +506,7 @@ def main():
         "--public", action="store_true", help="公网 HTTPS / Enable public HTTPS"
     )
     parser.add_argument("--public-ip", default="", help="预期 IPv4 / Expected IPv4")
-    parser.add_argument("--edge-host", default="", help="启用双机联调 / Enable integration on an existing installation")
+    parser.add_argument("--edge-host", default="", help="节点域名用逗号分隔，按序追加 / Append comma-separated node hosts in order")
     args = parser.parse_args()
     require(
         re.fullmatch("[a-z][a-z0-9-]{0,24}", args.instance),
