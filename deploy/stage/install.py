@@ -429,7 +429,7 @@ def health(home, cfg):
             silent=True,
         )
         require(
-            json.loads(result).get("version") == "staging-0.3",
+            json.loads(result).get("version") == ("integration-0.4" if edge_config(home, cfg) else "staging-0.3"),
             "服务版本异常 / Unexpected service version",
         )
 

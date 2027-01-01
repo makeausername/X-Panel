@@ -306,6 +306,9 @@ func (a *app) router() http.Handler {
 			version = "rehearsal-0.3"
 			if a.gateway != nil {
 				version = "staging-0.3"
+				if a.edge != "" {
+					version = "integration-0.4"
+				}
 			}
 		}
 		c.JSON(200, M{"version": version, "database": "ok"})

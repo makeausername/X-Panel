@@ -89,22 +89,25 @@ export function Orders({
             {t("refund")}
           </Button>
         )}
-        {admin && finance && ["paid", "closed"].includes(o.status) && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              ask({
-                action: "extra",
-                title: "extra",
-                hint: t("alertText") + " · " + hint,
-                data,
-                fields: [reason, pass],
-              })
-            }
-          >
-            {t("extra")}
-          </Button>
-        )}
+        {!s.integration &&
+          admin &&
+          finance &&
+          ["paid", "closed"].includes(o.status) && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  action: "extra",
+                  title: "extra",
+                  hint: t("alertText") + " · " + hint,
+                  data,
+                  fields: [reason, pass],
+                })
+              }
+            >
+              {t("extra")}
+            </Button>
+          )}
         {!admin &&
           ["paid", "processing"].includes(o.status) &&
           !s.refunds?.some((x) => x.oid === o.id) && (

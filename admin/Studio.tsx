@@ -137,7 +137,7 @@ function Preview({
   );
 }
 type DictKey = "features" | "questions" | "custom";
-export function Studio({ ask }: PageProps) {
+export function Studio({ ask, s }: PageProps) {
   const [data, load] = useState<StudioState>(),
     [draft, update] = useState<Design>(),
     [error, fail] = useState(""),
@@ -269,7 +269,13 @@ export function Studio({ ask }: PageProps) {
         title: name,
         hint:
           id === undefined
-            ? t(d!.enabled ? "designPublic" : "designOff")
+            ? t(
+                d!.enabled
+                  ? s.integration
+                    ? "onlinePublish"
+                    : "designPublic"
+                  : "designOff",
+              )
             : t("designVersionHint") + " #" + id,
         data: payload,
         fields: [pass],
@@ -725,7 +731,7 @@ export function Studio({ ask }: PageProps) {
             false,
             "app.example.com",
           )}
-          <p>{t("designDomainsHint")}</p>
+          <p>{t(s.integration ? "onlineDomains" : "designDomainsHint")}</p>
           <div className="studio-item">
             <b>{d.copy.title[langKey] || d.name || model.base[0].name}</b>
             <small>{d.domain || location.host}</small>

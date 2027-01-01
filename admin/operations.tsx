@@ -456,20 +456,22 @@ export function Network(props: PageProps) {
                 >
                   {t("metadata")}
                 </Button>
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    ask({
-                      title: "cloneNode",
-                      action: "cloneNode",
-                      data: { id: n.id },
-                      fields: [["name", "name", n.name + " 2"], pass],
-                      hint: t("enrollHint"),
-                    })
-                  }
-                >
-                  {t("cloneNode")}
-                </Button>
+                {!s.integration && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      ask({
+                        title: "cloneNode",
+                        action: "cloneNode",
+                        data: { id: n.id },
+                        fields: [["name", "name", n.name + " 2"], pass],
+                        hint: t("enrollHint"),
+                      })
+                    }
+                  >
+                    {t("cloneNode")}
+                  </Button>
+                )}
                 {n.name !== "Local 01" && (
                   <Button
                     variant="danger"

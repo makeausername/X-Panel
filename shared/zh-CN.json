@@ -1,4 +1,10 @@
 {
+  "walletPayments": "站内余额支付",
+  "networkSupport": "双机测试已启用。仅使用测试余额，暂未接入第三方邮件、支付或商业授权。",
+  "networkStart": "选择套餐并使用站内余额支付后，可在这里查看用量和有效期。",
+  "networkTransfer": "HTTPS 传输",
+  "onlinePublish": "发布后，测试官网将立即显示新内容。",
+  "onlineDomains": "访问域名由安装配置管理，修改预览内容不会更改域名解析和登录入口。",
   "integration": "隔离联调",
   "testInbox": "仅使用 @example.invalid 测试邮箱。请向站点所有者索取对应操作的验证码，10 分钟内有效。",
   "testCode": "签发测试验证码",

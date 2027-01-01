@@ -221,7 +221,7 @@ function Portal(props: PageProps) {
               </Button>,
             ])}
           />
-          <p>{t("credHint")}</p>
+          <p>{t(s.integration ? "profileWarning" : "credHint")}</p>
           <Button
             variant="outline"
             onClick={() =>
@@ -229,7 +229,7 @@ function Portal(props: PageProps) {
                 title: "credential",
                 action: "credential",
                 fields: [pass],
-                hint: t("credHint"),
+                hint: t(s.integration ? "profileWarning" : "credHint"),
               })
             }
           >
@@ -419,7 +419,7 @@ function Portal(props: PageProps) {
                 <progress max={a.quota} value={Math.max(0, a.quota - a.used)} />
               </>
             ) : (
-              <p>{t("newService")}</p>
+              <p>{t(s.integration ? "networkStart" : "newService")}</p>
             )}
             <div className="actions">
               <Button onClick={() => go(a ? "guide" : "shop")}>

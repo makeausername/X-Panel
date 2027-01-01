@@ -257,6 +257,11 @@ class Lifecycle(unittest.TestCase):
                 call(admin, "/api/admin/state?studio=1", cookie=cookie)
                 call(admin, url + "prepare", 409, owner)
                 command("install", "--edge-host", "node.shop.test")
+                self.assertEqual(json.loads(call(api, "/health")[0])["version"], "integration-0.4")
+                guest = json.loads(call(portal, "/api/user/state")[0])
+                self.assertTrue(guest["integration"])
+                self.assertNotIn("edgeHost", guest)
+                self.assertEqual(json.loads(call(admin, "/api/admin/state", cookie=cookie)[0])["edgeHost"], "node.shop.test")
                 command("install", "--edge-host", "changed.shop.test", success=False)
                 self.assertEqual(fingerprints(), before)
 

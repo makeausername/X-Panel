@@ -1,4 +1,10 @@
 {
+  "walletPayments": "Wallet payments",
+  "networkSupport": "Integration testing uses a test balance. External email, payment providers and commercial licensing are not connected.",
+  "networkStart": "Choose a plan and pay from your wallet to see usage and expiry here.",
+  "networkTransfer": "HTTPS transfer",
+  "onlinePublish": "Publishing immediately updates the test website.",
+  "onlineDomains": "The installer controls hostnames. Preview changes do not affect DNS or sign-in URLs.",
   "integration": "Integration test",
   "testInbox": "Use an @example.invalid test address. Ask the site owner for a code for this action. It expires in 10 minutes.",
   "testCode": "Issue test code",

@@ -406,22 +406,24 @@ function Admin(props: PageProps) {
                 t(o.status === "review" ? "needsReview" : o.status),
                 <>
                   {date(o.created)}
-                  {o.status === "review" && can("finance") && (
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        ask({
-                          title: "reverse",
-                          action: "reverse",
-                          fields: [reason, pass],
-                          hint: o.reference,
-                          data: { id: o.oid },
-                        })
-                      }
-                    >
-                      {t("reverse")}
-                    </Button>
-                  )}
+                  {!s.integration &&
+                    o.status === "review" &&
+                    can("finance") && (
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          ask({
+                            title: "reverse",
+                            action: "reverse",
+                            fields: [reason, pass],
+                            hint: o.reference,
+                            data: { id: o.oid },
+                          })
+                        }
+                      >
+                        {t("reverse")}
+                      </Button>
+                    )}
                 </>,
               ])}
             />
@@ -435,7 +437,8 @@ function Admin(props: PageProps) {
           <Panel
             title="health"
             tools={
-              can("tech") && (
+              can("tech") &&
+              (!s.integration || !s.nodes?.length) && (
                 <Button
                   onClick={() =>
                     ask({
@@ -443,7 +446,7 @@ function Admin(props: PageProps) {
                       title: "enroll",
                       hint: t("enrollHint"),
                       fields: [
-                        ["name", "name"],
+                        ["name", "name", s.edgeHost],
                         ["group", "group", "default"],
                         pass,
                       ],
@@ -730,13 +733,18 @@ function Admin(props: PageProps) {
           <Panel title="management">
             {sets.map(([k, v]) => (
               <div className="line" key={k}>
-                <b>{t(k)}</b>
+                <b>
+                  {t(s.integration && k === "payments" ? "walletPayments" : k)}
+                </b>
                 <Badge label={v ? "active" : "paused"} />
                 <Button
                   variant="outline"
                   onClick={() =>
                     ask({
-                      title: k,
+                      title:
+                        s.integration && k === "payments"
+                          ? "walletPayments"
+                          : k,
                       action: k,
                       hint: t(v ? "suspend" : "resume"),
                       data: { enabled: !v },
@@ -826,41 +834,45 @@ function Admin(props: PageProps) {
       return (
         <>
           <Panel
-            title="license"
+            title={s.integration ? "integration" : "license"}
             tools={
-              <Button
-                variant="outline"
-                onClick={() =>
-                  ask({
-                    title: "license",
-                    action: "license",
-                    fields: [
-                      [
-                        "kind",
-                        "status",
-                        sys!.license,
-                        ["sandbox", "offline", "expired", "invalid"],
+              !s.integration && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: "license",
+                      action: "license",
+                      fields: [
+                        [
+                          "kind",
+                          "status",
+                          sys!.license,
+                          ["sandbox", "offline", "expired", "invalid"],
+                        ],
+                        pass,
                       ],
-                      pass,
-                    ],
-                  })
-                }
-              >
-                {t("edit")}
-              </Button>
+                    })
+                  }
+                >
+                  {t("edit")}
+                </Button>
+              )
             }
           >
-            <h3>X-Panel 0.3.0</h3>
-            <p>{t("localSupport")}</p>
-            <Badge
-              label={
-                sys!.license === "invalid"
-                  ? "invalidLicense"
-                  : sys!.license === "offline"
-                    ? "unreachable"
-                    : sys!.license
-              }
-            />
+            <h3>X-Panel {s.integration ? "0.4.0" : "0.3.0"}</h3>
+            <p>{t(s.integration ? "networkSupport" : "localSupport")}</p>
+            {!s.integration && (
+              <Badge
+                label={
+                  sys!.license === "invalid"
+                    ? "invalidLicense"
+                    : sys!.license === "offline"
+                      ? "unreachable"
+                      : sys!.license
+                }
+              />
+            )}
           </Panel>
           {s.grant && (
             <Panel

@@ -184,7 +184,11 @@ export function Records({ s }: PageProps) {
             date(x.happened),
             x.node,
             x.uid,
-            t(x.source),
+            t(
+              s.integration && x.source === "transfer"
+                ? "networkTransfer"
+                : x.source,
+            ),
             dataSize(x.raw_mib),
             x.rate / 100 + "×",
             dataSize(x.mib),

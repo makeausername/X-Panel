@@ -63,6 +63,9 @@ func (r *request) snapshot() M {
 		d["daily"] = r.list("select date(created at time zone (select timezone from settings)) AS day,currency,sum(amount) total from ledger where kind in ('payment','refund','extra','reverse') group by 1,2 order by 1 desc limit 62")
 	}
 	if r.can("tech audit") {
+		if r.edge != "" {
+			d["edgeHost"] = r.edge
+		}
 		d["trends"] = r.list("select node,date(slot) AS day,count(*) samples,count(*) filter(where online) online,count(*) filter(where reachable) reachable,count(reachable) observed from observations group by node,date(slot) order by 2 desc,1 limit 100")
 		d["alerts"] = r.list("select id,node,created,resolved from alerts order by id desc limit 100")
 		d["nodes"] = r.list(`select n.id,name,group_name,enrolled,maintenance,revoked,revision,applied,heartbeat,checked,reachable,running,n.last_error,n.region,n.carrier,n.priority,n.cost,n.rate,n.capacity,n.retired_at,n.build,n.port,n.latency,n.memory,n.cpu_ms,n.disk_free,n.backlog,n.probe_source,
