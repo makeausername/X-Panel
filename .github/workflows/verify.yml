@@ -129,5 +129,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Validate node WebSocket and content routes with the pinned gateway
+        run: sudo bash deploy/stage/node.sh validate node.shop.test api.shop.test portal.shop.test "$GITHUB_SHA"
       - name: Test single and split domains in throwaway HTTPS stacks
         run: sudo env XP_STAGE_CI=1 python3 -B -u tests/stage.py

@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
 fail(){ echo "$*" >&2; exit 1; }
-[[ $EUID = 0 && $# = 5 ]] || fail '用法 / Usage: sudo bash node.sh build|start|reenroll|status EDGE API PORTAL REV'
+[[ $EUID = 0 && $# = 5 ]] || fail '用法 / Usage: sudo bash node.sh validate|build|start|reenroll|status EDGE API PORTAL REV'
 export XP_EDGE_HOST="$2" XP_API="$3" XP_PORTAL="$4" XP_REV="$5" XP_HOME=/var/lib/xp-edge-test
 [[ "$XP_REV" =~ ^[0-9a-f]{40}$ ]] || fail '提交号无效 / Invalid commit'
 unset DOCKER_CONTEXT DOCKER_HOST
@@ -14,9 +14,22 @@ if len(set(sys.argv[1:])) != 3 or not all(map(domain,sys.argv[1:])):
     sys.exit("域名错误 / Invalid domains")
 PY
 dc(){ docker compose --env-file /dev/null -p xp-edge-test -f node.yaml "$@"; }
-case "$1" in
- build)
+validate_gateway(){
+   local image
    dc config --quiet
+   image=$(dc config --images gateway)
+   [[ "$image" =~ ^caddy:[^[:space:]]+@sha256:[a-f0-9]{64}$ ]] || fail '网关镜像未固定 / Unpinned gateway image'
+   docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+     --user 10001:10001 --tmpfs /config --tmpfs /data -e XP_EDGE_HOST \
+     -v "$PWD/NodeCaddyfile:/etc/caddy/Caddyfile:ro" "$image" \
+     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+case "$1" in
+ validate)
+   validate_gateway
+   ;;
+ build)
+   validate_gateway
    dc build node
    if [[ ! -e "$XP_HOME" ]]; then
       mkdir -m700 "$XP_HOME"
