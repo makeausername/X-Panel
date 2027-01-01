@@ -354,8 +354,12 @@ func (r *request) publicPage() {
 		}
 	}
 	en := l == "en-US"
-	var brand string
-	check(r.row("select name from settings").Scan(&brand))
+	var settings []struct {
+		Name, Icon, Notice string
+		NoticeEn           string `json:"notice_en"`
+	}
+	check(json.Unmarshal(model["base"].(json.RawMessage), &settings))
+	brand := settings[0].Name
 	if d.Name != "" {
 		brand = d.Name
 	}
@@ -371,11 +375,11 @@ func (r *request) publicPage() {
 		desc = d.Copy["intro"].get(en)
 	}
 	key := routeSections[path]
+	label := d.Copy[key].get(en)
 	if key != "" {
 		if slices.Contains(d.Hidden, key) {
 			c.Header("X-Robots-Tag", "noindex")
 		}
-		label := d.Copy[key].get(en)
 		if key == "terms" {
 			label = copyPair{"条款与隐私", "Terms and privacy"}.get(en)
 		}
@@ -386,6 +390,20 @@ func (r *request) publicPage() {
 	shell, err := os.ReadFile("dist/site/index.html")
 	check(err)
 	esc := html.EscapeString
-	text := strings.NewReplacer("XP_LANGUAGE", l, "XP_TITLE", esc(title), "XP_DESCRIPTION", esc(desc), "XP_CANONICAL", esc(base+path+"?lang="+l), "XP_ALTERNATE", esc(base+path), "XP_SOCIAL", esc(base+"/site-share"), "XP_MODEL", string(raw), "XP_FALLBACK", fallback(model, d, key, en)).Replace(string(shell))
+	theme := d.Theme
+	if key != "" {
+		theme += " inner"
+	}
+	mark := `<img src="/site-icon" alt="">`
+	if settings[0].Icon != "" && d.Logo == "" {
+		mark = "<span>" + esc(settings[0].Icon) + "</span>"
+	}
+	notice := copyPair{settings[0].Notice, settings[0].NoticeEn}.get(en)
+	text := strings.NewReplacer(
+		"XP_LANGUAGE", l, "XP_TITLE", esc(title), "XP_DESCRIPTION", esc(desc),
+		"XP_CANONICAL", esc(base+path+"?lang="+l), "XP_ALTERNATE", esc(base+path), "XP_SOCIAL", esc(base+"/site-share"),
+		"XP_MODEL", string(raw), "XP_THEME", esc(theme), "XP_MARK", mark, "XP_BRAND", esc(brand),
+		"XP_OPENING", opening(d, key, label, notice, en), "XP_FALLBACK", fallback(model, d, key, en),
+	).Replace(string(shell))
 	c.Data(200, "text/html; charset=utf-8", []byte(text))
 }

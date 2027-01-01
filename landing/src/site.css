@@ -7,6 +7,37 @@ body {
 html {
   scroll-behavior: smooth;
 }
+/* Use Store's real header, section and heading rules while the module loads. */
+.basic nav {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding-block: 24px;
+}
+.basic a {
+  text-decoration: underline;
+}
+@media (scripting: enabled) {
+  [data-first-paint] .pending {
+    display: block;
+    background: var(--line);
+    border-radius: var(--radius);
+    width: min(35%, 180px);
+    height: 1em;
+  }
+  [data-first-paint] .ctas .pending {
+    width: 9em;
+    height: calc(1.65em + 26px);
+  }
+  [data-first-paint] .part:not(.hero, .notice) .pending {
+    margin-top: 28px;
+    width: min(75%, 420px);
+  }
+  @media (max-width: 740px) {
+    [data-first-paint] .ctas .pending {
+      height: calc(1.65em + 24px);
+    }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

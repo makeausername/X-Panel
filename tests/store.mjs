@@ -60,6 +60,41 @@ const post = async (key, body = {}, code = 200) => {
 };
 const state = () => get("/api/admin/state?studio=1"),
   live = () => get("/api/public/site");
+// Pause only the storefront module so this assertion sees the actual first
+// paint. A normal goto waits for the module and would miss the flash.
+async function checkOpening(path, language, theme, width) {
+  const page = await ctx.newPage();
+  const gate = Promise.withResolvers();
+  try {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/_astro/*.js", async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.goto(path + "?lang=" + language, { waitUntil: "commit" });
+    const initial = page.locator("[data-first-paint]." + theme);
+    await expect(initial.locator(".bar")).toHaveCSS("display", "flex");
+    await expect(page.locator("#store nav")).toHaveCount(0);
+    await expect(page.locator("#store > h1, #store > p")).toHaveCount(0);
+    const title = page.locator("main h1");
+    await expect(title).toBeVisible();
+    const text = await title.innerText();
+    const before = await title.boundingBox();
+    gate.resolve();
+    await expect(initial).toHaveCount(0);
+    await expect(title).toHaveText(text);
+    const after = await title.boundingBox();
+    for (const dim of ["x", "y", "width", "height"]) {
+      assert.ok(
+        Math.abs(before[dim] - after[dim]) <= 1,
+        [path, language, theme, width, dim, before[dim], after[dim]].join(" "),
+      );
+    }
+  } finally {
+    gate.resolve();
+    await page.close();
+  }
+}
 const pw = { password: owner.password };
 let reset;
 try {
@@ -218,6 +253,10 @@ try {
       domain: "example.invalid",
     });
     for (const language of ["en-US", "zh-CN"]) {
+      for (const width of [390, 1440]) {
+        await checkOpening("/", language, theme, width);
+        await checkOpening("/docs", language, theme, width);
+      }
       for (const width of [1440, 768, 360]) {
         await p.setViewportSize({ width, height: 920 });
         await p.goto("/?lang=" + language);
@@ -276,7 +315,10 @@ try {
   }
   const noJS = await browser.newPage({ baseURL, javaScriptEnabled: false });
   await noJS.goto("/pricing?lang=en-US");
-  await expect(noJS.locator("#store")).toContainText(plan.en);
+  await expect(
+    noJS.locator("#store .basic h2").filter({ hasText: plan.en }).first(),
+  ).toBeVisible();
+  await expect(noJS.locator("#store nav a[href^='/docs']")).toBeVisible();
   await noJS.close();
   const sitemap = await (await api.get("/sitemap.xml")).text();
   assert.equal(sitemap.match(/<loc>/g).length, 12);

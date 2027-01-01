@@ -6,8 +6,49 @@ import (
 	"strings"
 )
 
-// The static shell exposes real, escaped text and internal links even when
-// JavaScript is disabled. The interactive view replaces it after loading.
+// Match the first visible section of Store without using the SEO title or
+// exposing the no-script navigation while the interactive bundle downloads.
+func opening(d design, key, label, notice string, en bool) string {
+	esc := html.EscapeString
+	copyText := func(id string) string { return esc(d.Copy[id].get(en)) }
+	section := func(id, content string) string {
+		return `<section class="part ` + esc(id) + `"><div class="inside">` + content + `</div></section>`
+	}
+	const pending = `<span class="pending" aria-hidden="true"></span>`
+	if key != "" && hidden(d, key) {
+		return ""
+	}
+	parts := d.Layout
+	if key == "guide" {
+		parts = []string{"notice", key}
+	} else if key != "" {
+		parts = []string{key}
+	}
+	var first string
+	for _, id := range parts {
+		if hidden(d, id) {
+			continue
+		}
+		switch id {
+		case "notice":
+			if notice != "" {
+				first += section(id, "<aside><b>"+copyText(id)+"</b><p>"+esc(notice)+"</p></aside>")
+			}
+			continue
+		case "hero":
+			return first + section(id, `<div class="intro"><div class="art"></div><div class="introText"><h1>`+
+				copyText("headline")+"</h1><p>"+copyText("intro")+`</p><div class="ctas">`+pending+"</div></div></div>")
+		}
+		if key != "" {
+			return first + section(id, `<h1 class="subTitle">`+esc(label)+"</h1>"+pending)
+		}
+		// Reordered home pages may start with data-dependent or custom blocks.
+		return first + section(id, pending)
+	}
+	return first
+}
+
+// Only parsed as navigation and readable content when scripting is disabled.
 func fallback(m M, d design, key string, en bool) string {
 	var b strings.Builder
 	l := "zh-CN"

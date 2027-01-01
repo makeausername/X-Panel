@@ -17,7 +17,18 @@
 <meta name="twitter:card" content="summary_large_image"/>
 </head>
 <body>
-<div id="store"><h1>XP_TITLE</h1><p>XP_DESCRIPTION</p>XP_FALLBACK</div>
+<div id="store">
+  <div class="website XP_THEME" data-first-paint>
+    <header><div class="bar">
+      <a class="logo" href="/?lang=XP_LANGUAGE">XP_MARK XP_BRAND</a>
+      <span class="pending" aria-hidden="true"></span>
+    </div></header>
+    <main>
+      XP_OPENING
+      <noscript><div class="inside basic">XP_FALLBACK</div></noscript>
+    </main>
+  </div>
+</div>
 <script is:inline id="site-model" type="application/json">XP_MODEL</script>
 <script>import "../entry"</script>
 </body></html>
