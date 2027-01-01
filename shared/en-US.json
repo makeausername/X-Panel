@@ -1,4 +1,10 @@
 {
+  "integration": "Integration test",
+  "testInbox": "Use an @example.invalid test address. Ask the site owner for a code for this action. It expires in 10 minutes.",
+  "testCode": "Issue test code",
+  "balanceHint": "Only your test balance is used. No external account is charged.",
+  "networkProfile": "Select a registered device and an available node. Each HTTPS transfer uses 1 MiB, billed at the node rate.",
+  "integrationFile": "HTTPS test profile",
   "home": "Overview",
   "portal": "My service",
   "shop": "Plans",

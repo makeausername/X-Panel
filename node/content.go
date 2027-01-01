@@ -39,7 +39,11 @@ func flushTransfers(dir, key string) {
 // input is accepted. A disconnected client is never charged a partial object.
 func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *snapshot) {
 	if origin := r.Header.Get("Origin"); origin != "" {
-		if origin != os.Getenv("XP_ORIGIN") {
+		allowedOrigin := os.Getenv("XP_ORIGIN")
+		if os.Getenv("XP_LINK") == "https" {
+			allowedOrigin = os.Getenv("XP_PORTAL_URL")
+		}
+		if origin != allowedOrigin {
 			w.WriteHeader(403)
 			return
 		}

@@ -144,7 +144,7 @@ class Lifecycle(unittest.TestCase):
             ca = home / "certs/caddy/pki/authorities/local/root.crt"
             context = ssl.create_default_context(cafile=str(ca))
 
-            def call(host, path, expected=200, body=None, cookie="", origin=None):
+            def call(host, path, expected=200, body=None, cookie="", origin=None, bearer=""):
                 c = Loopback(host, context=context)
                 try:
                     c.request(
@@ -156,6 +156,7 @@ class Lifecycle(unittest.TestCase):
                             "Origin": "https://" + (origin or host),
                             "X-Panel": "local",
                             "Cookie": cookie,
+                            "Authorization": "Bearer " + bearer if bearer else "",
                             "X-Forwarded-Host": "attacker.test",
                         },
                     )
@@ -255,6 +256,69 @@ class Lifecycle(unittest.TestCase):
                 )
                 call(admin, "/api/admin/state?studio=1", cookie=cookie)
                 call(admin, url + "prepare", 409, owner)
+                command("install", "--edge-host", "node.shop.test")
+                command("install", "--edge-host", "changed.shop.test", success=False)
+                self.assertEqual(fingerprints(), before)
+
+                def manage(action, status=200, **data):
+                    return json.loads(call(admin, url + action, status, dict(password=owner["password"], **data), cookie)[0])
+
+                def sync(kind, key, status=200, **data):
+                    return json.loads(call(api, "/sync/v1/" + kind, status, data, bearer=key)[0])
+
+                node = manage("node", name="node.shop.test", group="default")
+                key = sync("enroll", node["secret"])["token"]
+                sync("enroll", node["secret"], 403)
+                sync("node", key, port=443, running=True)
+                probe = (home / "integration/probe").read_text()
+                sync("probe", key, 403, port=443)
+                sync("node", probe, 403, port=443)
+                sync("probe", probe, reachable=True, port=443, latency=5)
+                call(site, "/sync/v1/node", 403, {}, bearer=key)
+                for action in ("registration", "payments"):
+                    manage(action, enabled=True)
+                plan = manage("plan", name="Test", en="Test", group="default", price=100,
+                              currency="USD", months=1, quota=20, devices=2, speed=100)
+                manage("testCode", 400, email="test@example.com", purpose="register")
+                addr = "test@example.invalid"
+                code = manage("testCode", email=addr, purpose="register")["secret"]
+                password = os.urandom(24).hex()
+                user = "/api/user/action/"
+                headers = call(portal, user+"register", body=dict(email=addr,password=password,code=code,accepted=True))[1]
+                session = headers.getheader("Set-Cookie").split(";")[0]
+
+                def act(action, status=200, **data):
+                    return json.loads(call(portal,user+action,status,data,session)[0])
+
+                def state():
+                    return json.loads(call(portal,"/api/user/state",cookie=session)[0])
+
+                for action in ("pay","intent","confirm","topup","testCode"):
+                    act(action,403)
+                gift = manage("issue", amount=500,currency="USD",remaining=1,days=1)["secret"]
+                act("redeem",code=gift)
+                act("redeem",409,code=gift)
+                oid = act("order",id=plan["id"],revision=1,key=os.urandom(12).hex())["id"]
+                for _ in range(2):
+                    self.assertEqual(act("balance",id=oid)["status"], "paid")
+                self.assertEqual(state()["wallet"][0]["balance"],400)
+                act("device",name="Test")
+                device = state()["devices"][0]["id"]
+                profile = act("profile",password=password,kind="json",device=device,node=node["id"])
+                self.assertEqual(profile["endpoint"],"https://node.shop.test/content")
+                sync("claim",key,403,device=device+1,token=profile["token"])
+                batch = sync("claim",key,device=device,token=profile["token"])["batch"]
+                for _ in range(2):
+                    sync("complete",key,batch=batch)
+                self.assertEqual(len(state()["usage"]),1)
+                act("requestRefund",id=oid,note="integration")
+                manage("refund",id=oid,note="integration")
+                self.assertEqual(state()["wallet"][0]["balance"],500)
+                sync("claim",key,403,device=device,token=profile["token"])
+                manage("revoke",id=node["id"])
+                sync("node",key,403,port=443)
+                act("logout")
+                self.assertNotIn("me",state())
             print(
                 "PASS installation",
                 instance,

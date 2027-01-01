@@ -1,0 +1,30 @@
+{
+ admin off
+ persist_config off
+ servers {
+  strict_sni_host on
+ }
+}
+https://{$XP_EDGE_HOST} {
+ header -Server
+ @content {
+  path /content
+  method POST OPTIONS
+ }
+ @health {
+  path /health
+  method GET
+ }
+ handle @content {
+  request_body {
+   max_size 1KB
+  }
+  reverse_proxy node:4281
+ }
+ handle @health {
+  reverse_proxy node:4281
+ }
+ handle {
+  respond 404
+ }
+}

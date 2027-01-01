@@ -29,6 +29,7 @@ i18n.init({
   fallbackLng: "zh-CN",
   interpolation: { escapeValue: false },
 });
+document.documentElement.lang = i18n.language;
 export const t = (key: string) => (i18n.exists(key) ? i18n.t(key) : key);
 export const lang = () => i18n.language;
 export const bilingual = (a: string, b: string) =>
@@ -92,7 +93,7 @@ export async function call(
     {
       method: action ? "POST" : "GET",
       headers: { "Content-Type": "application/json", "X-Panel": "local" },
-      body: body ? JSON.stringify(body) : undefined,
+      body: action ? JSON.stringify(body ?? {}) : undefined,
       signal: AbortSignal.timeout(16000),
     },
   );

@@ -19,6 +19,10 @@ func (r *request) syncAgent(kind string) M {
 	case "probe":
 		allowed(hash(token) == hash(r.probe))
 		valid(f.Latency >= 0 && f.Latency <= 60000)
+		if r.edge != "" {
+			r.edgeProbe()
+			return nil
+		}
 		if f.Port == 0 {
 			f.Port = int64(r.localPort(1))
 		}
@@ -26,6 +30,9 @@ func (r *request) syncAgent(kind string) M {
 		r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='loopback' where port=$3 and not revoked", f.Reachable, f.Latency, f.Port)
 		return nil
 	case "enroll":
+		if r.edge != "" {
+			return r.enrollEdge(token)
+		}
 		// Only one secondary listener is available in the loopback launcher.
 		allowed(r.count("select count(*) from nodes where digest=$1 and expires>now() and not enrolled and not revoked", hash(token)) == 1)
 		r.count("select id from nodes where digest=$1 for update", hash(r.agent))
@@ -40,7 +47,10 @@ func (r *request) syncAgent(kind string) M {
 		allowed(r.row("select id,revision,group_name,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &group, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
 		valid(f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
-		if f.Port > 0 {
+		if r.edge != "" {
+			valid(f.Port == 443 && f.Batch == "")
+			allowed(r.count("select count(*) from nodes where id=$1 and name=$2", id, r.edge) == 1)
+		} else if f.Port > 0 {
 			if hash(token) == hash(r.agent) {
 				allowed(int(f.Port) == r.localPort(1))
 			} else {

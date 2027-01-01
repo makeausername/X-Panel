@@ -215,7 +215,7 @@ export function Records({ s }: PageProps) {
     </>
   );
 }
-export function IdentityTools({ ask }: PageProps) {
+export function IdentityTools({ ask, s }: PageProps) {
   const [error, set] = useState("");
   return (
     <Panel title="securityChanges">
@@ -233,7 +233,7 @@ export function IdentityTools({ ask }: PageProps) {
         >
           {t("changePassword")}
         </Button>
-        {!admin && (
+        {!admin && !s.integration && (
           <Button
             variant="outline"
             onClick={() =>
@@ -252,7 +252,7 @@ export function IdentityTools({ ask }: PageProps) {
             {t("changeEmail")}
           </Button>
         )}
-        {!admin && (
+        {!admin && !s.integration && (
           <Button
             variant="outline"
             onClick={() =>

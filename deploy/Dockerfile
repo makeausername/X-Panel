@@ -13,11 +13,12 @@ FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
+COPY deploy/stage/vault deploy/stage/vault
 COPY node node
 COPY probe probe
 COPY server server
 COPY shared/agent shared/agent
-RUN mkdir -p /out /data && CGO_ENABLED=0 go build -mod=readonly -trimpath -tags=nomsgpack -o /out/ ./server ./node ./probe
+RUN mkdir -p /out /data && CGO_ENABLED=0 go build -mod=readonly -trimpath -tags=nomsgpack -o /out/ ./server ./node ./probe ./deploy/stage/vault
 FROM scratch
 ENV PATH=/usr/local/bin
 COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

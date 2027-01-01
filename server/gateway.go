@@ -14,7 +14,7 @@ import (
 )
 
 // An authenticated session always stays on its own UI host. The optional
-// API hostname is exclusively for anonymous storefront reads.
+// API hostname also accepts scoped agent requests in integration mode.
 type gateway struct {
 	site, portal, admin, public string
 }
@@ -35,7 +35,7 @@ func (g gateway) validate() error {
 	return nil
 }
 
-func (g gateway) route(c *gin.Context) bool {
+func (g gateway) route(c *gin.Context, integration bool) bool {
 	r := c.Request
 	host, p := r.Host, r.URL.Path
 	if r.Header.Get("X-Forwarded-Proto") != "https" || host == "" || !slices.Contains([]string{g.site, g.admin, g.portal, g.public}, host) {
@@ -50,6 +50,8 @@ func (g gateway) route(c *gin.Context) bool {
 		ok = true
 	case p == "/api/public/site":
 		ok = host == g.site || host == g.public
+	case integration && strings.HasPrefix(p, "/sync/v1/"):
+		ok = host == g.public && r.Method == http.MethodPost
 	case host == g.public:
 	case strings.HasPrefix(p, "/api/admin/"):
 		ok = host == g.admin

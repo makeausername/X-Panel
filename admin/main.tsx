@@ -168,6 +168,26 @@ function Admin(props: PageProps) {
             />
           }
         >
+          {s.integration && can() && (
+            <div className="actions">
+              <Button
+                onClick={() =>
+                  ask({
+                    action: "testCode",
+                    title: "testCode",
+                    hint: t("testInbox"),
+                    fields: [
+                      ["email", "email", "", "email"],
+                      ["purpose", "action", "register", ["register", "reset"]],
+                      pass,
+                    ],
+                  })
+                }
+              >
+                {t("testCode")}
+              </Button>
+            </div>
+          )}
           <Table
             heads={["UID", "email", "tag", "status", "plan", "used", "action"]}
             rows={s
@@ -471,24 +491,31 @@ function Admin(props: PageProps) {
                 </div>
                 {can("tech") && !n.revoked && (
                   <div className="actions">
-                    <Button
-                      variant="outline"
-                      disabled={!n.fresh || n.maintenance}
-                      onClick={() =>
-                        ask({
-                          title: "sample",
-                          action: "sample",
-                          hint: n.name,
-                          data: { id: n.id },
-                          fields: [
-                            ["uid", "UID", s.services?.[0]?.uid ?? 1, "number"],
-                            ["amount", "MiB", 256, "number"],
-                          ],
-                        })
-                      }
-                    >
-                      {t("sample")}
-                    </Button>
+                    {!s.integration && (
+                      <Button
+                        variant="outline"
+                        disabled={!n.fresh || n.maintenance}
+                        onClick={() =>
+                          ask({
+                            title: "sample",
+                            action: "sample",
+                            hint: n.name,
+                            data: { id: n.id },
+                            fields: [
+                              [
+                                "uid",
+                                "UID",
+                                s.services?.[0]?.uid ?? 1,
+                                "number",
+                              ],
+                              ["amount", "MiB", 256, "number"],
+                            ],
+                          })
+                        }
+                      >
+                        {t("sample")}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       onClick={() =>

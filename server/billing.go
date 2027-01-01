@@ -46,6 +46,7 @@ func (r *request) userCommand() M {
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
 		require(r.count("select count(*) from nodes where group_name=$1 and enrolled and not revoked and not maintenance and running and (retired_at is null or retired_at>now()) and heartbeat>now()-interval '45 seconds'", p.GroupName) > 0, 409, "offline")
+		r.requireEdge(p.GroupName)
 		kind, amount, parent, cycle := r.quote(p)
 		coupon := strings.ToUpper(strings.TrimSpace(f.Coupon))
 		if p.Trial {
@@ -123,7 +124,7 @@ func (r *request) settle(retry bool) M {
 			r.ledger(uid, f.ID, "payment", amount, currency, "")
 		}
 		r.exec("update orders set paid_at=now(),status='processing' where id=$1", f.ID)
-		if f.Kind == "delay" && kind == "subscription" {
+		if r.edge == "" && f.Kind == "delay" && kind == "subscription" {
 			r.event(uid, "processing", fmt.Sprint(f.ID))
 			return M{"status": "processing"}
 		}

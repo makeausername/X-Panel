@@ -1,0 +1,27 @@
+services:
+  migrate:
+    environment:
+      XP_EDGE_HOST: ${XP_EDGE_HOST:?}
+  panel:
+    environment:
+      XP_EDGE_HOST: ${XP_EDGE_HOST:?}
+    volumes:
+      - "${XP_HOME:?}/integration/probe:/run/probe-key:ro"
+  external-probe:
+    image: ${XP_IMAGE:?}
+    command: ["probe"]
+    pull_policy: never
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    pids_limit: 64
+    environment:
+      XP_LINK: https
+      XP_ORIGIN: https://${XP_PUBLIC_API:?}
+      XP_TARGET: https://${XP_EDGE_HOST:?}
+      XP_PORT: "4281"
+    volumes:
+      - "${XP_HOME:?}/integration/probe:/run/probe-key:ro"

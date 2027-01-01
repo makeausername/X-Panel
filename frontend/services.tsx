@@ -27,22 +27,24 @@ export function WalletPage({ s, ask }: PageProps) {
       />
       <Panel title="walletPage">
         <div className="actions">
-          <Button
-            onClick={() =>
-              ask({
-                action: "topup",
-                title: "topup",
-                data: { key: crypto.randomUUID() },
-                fields: [
-                  amount,
-                  ["currency", "currency", "CNY", ["CNY", "USD"]],
-                ],
-                hint: t("orderHint"),
-              })
-            }
-          >
-            {t("topup")}
-          </Button>
+          {!s.integration && (
+            <Button
+              onClick={() =>
+                ask({
+                  action: "topup",
+                  title: "topup",
+                  data: { key: crypto.randomUUID() },
+                  fields: [
+                    amount,
+                    ["currency", "currency", "CNY", ["CNY", "USD"]],
+                  ],
+                  hint: t("orderHint"),
+                })
+              }
+            >
+              {t("topup")}
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() =>
@@ -165,7 +167,7 @@ export function Subscriptions(props: PageProps) {
     a.href = URL.createObjectURL(
       new Blob([profile!.secret!], { type: "text/plain" }),
     );
-    a.download = "x-panel-local." + format;
+    a.download = (s.integration ? "x-panel-test." : "x-panel-local.") + format;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -179,7 +181,7 @@ export function Subscriptions(props: PageProps) {
           </Button>
         }
       >
-        <p>{t("profileHint")}</p>
+        <p>{t(s.integration ? "networkProfile" : "profileHint")}</p>
         {!s.services?.length ? (
           <Button onClick={() => go("shop")}>{t("shop")}</Button>
         ) : !device ? (
@@ -263,7 +265,7 @@ export function Subscriptions(props: PageProps) {
         />
       </Panel>
       {profile?.secret && (
-        <Panel title="localFile">
+        <Panel title={s.integration ? "integrationFile" : "localFile"}>
           <Secret value={profile.secret} />
           <div className="actions">
             <Button onClick={save}>{t("download")}</Button>

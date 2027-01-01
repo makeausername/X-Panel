@@ -42,6 +42,7 @@ var meteringSchema string
 
 type M = map[string]any
 type app struct {
+	edge                        string
 	gateway                     *gateway
 	rehearsal                   bool
 	db                          *sql.DB
@@ -194,7 +195,11 @@ func (a *app) handle(c *gin.Context) {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		if r.area != "" {
-			allowed(!a.rehearsal || rehearsalAction(r.area, r.action) || (a.gateway != nil && r.area == "user" && (r.action == "login" || r.action == "logout")))
+			if a.edge != "" {
+				allowed(integrationAction(r.area, r.action))
+			} else {
+				allowed(!a.rehearsal || rehearsalAction(r.area, r.action) || (a.gateway != nil && r.area == "user" && (r.action == "login" || r.action == "logout")))
+			}
 			origin := a.origin
 			if a.gateway != nil {
 				origin = "https://" + c.Request.Host
@@ -261,7 +266,10 @@ func (a *app) router() http.Handler {
 		c.Header("Cache-Control", "no-store")
 		c.Header("Referrer-Policy", "no-referrer")
 		if a.gateway != nil {
-			if !a.gateway.route(c) {
+			if a.edge != "" && c.Request.Host == a.gateway.portal {
+				connect += " https://" + a.edge
+			}
+			if !a.gateway.route(c, a.edge != "") {
 				return
 			}
 		} else if scheme+c.Request.Host != a.origin {
@@ -304,7 +312,7 @@ func (a *app) router() http.Handler {
 	})
 	g.GET("/api/:area/state", a.handle)
 	g.POST("/api/:area/action/:action", a.handle)
-	if !a.rehearsal {
+	if !a.rehearsal || a.edge != "" {
 		g.POST("/sync/v1/:kind", a.handle)
 	}
 	g.Static("/assets", "./dist/assets")
@@ -376,10 +384,12 @@ func main() {
 		log.Print("OK / 通过 ", command)
 		return
 	}
-	a := app{db: db, origin: env.origin, setup: env.setup, agent: env.node, probe: env.probe, gateway: env.gateway, rehearsal: env.tlsConfig != nil || env.gateway != nil}
+	a := app{edge: env.edge, db: db, origin: env.origin, setup: env.setup, agent: env.node, probe: env.probe, gateway: env.gateway, rehearsal: env.tlsConfig != nil || env.gateway != nil}
 	if !a.rehearsal {
 		_, err = db.ExecContext(ctx, "INSERT INTO nodes(name,group_name,digest,enrolled,expires) VALUES('Local 01','default',$1,true,now()) ON CONFLICT(name) DO NOTHING", hash(a.agent))
 		check(err)
+	}
+	if !a.rehearsal || a.edge != "" {
 		go a.upkeep(ctx)
 		go a.jobs(ctx)
 	}

@@ -50,7 +50,12 @@ func syncOnce(path, key string) error {
 		known = agent.Inventory(s.Users)
 	}
 	cpu, free := resources(filepath.Dir(path))
-	cfg, err := agent.Post("node", key, agent.Report{Known: known, CpuMs: cpu, DiskFree: free, Build: "0.2.0", Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	build := "0.2.0"
+	if os.Getenv("XP_LINK") == "https" {
+		port = 443
+		build = "0.4.0"
+	}
+	cfg, err := agent.Post("node", key, agent.Report{Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path)))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
@@ -81,15 +86,41 @@ func main() {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		log.Fatal(err)
 	}
-	if enroll := os.Getenv("XP_ENROLL"); enroll != "" {
+	bind := "127.0.0.1:"
+	enroll := os.Getenv("XP_ENROLL")
+	if os.Getenv("XP_LINK") == "https" {
+		if key != "" || enroll != "" || !agent.Remote(os.Getenv("XP_ORIGIN")) || !agent.Remote(os.Getenv("XP_PORTAL_URL")) || os.Getenv("XP_PORT") != "4281" {
+			log.Fatal("Invalid network configuration / 网络配置无效")
+		}
+		bind = "0.0.0.0:"
+		if _, err := os.Stat(filepath.Join(dir, "identity")); os.IsNotExist(err) {
+			raw, err := os.ReadFile(filepath.Join(dir, "enroll"))
+			if err != nil {
+				log.Fatal("Missing enrollment / 缺少注册码")
+			}
+			enroll = strings.TrimSpace(string(raw))
+		}
+	}
+	if enroll != "" {
 		cfg, err := agent.Post("enroll", enroll, agent.Report{})
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err = os.WriteFile(filepath.Join(dir, "identity"), []byte(cfg.Token), 0600); err != nil {
+		if len(cfg.Token) != 64 {
+			log.Fatal("Enrollment failed / 注册失败")
+		}
+		if err = os.WriteFile(filepath.Join(dir, "identity.new"), []byte(cfg.Token), 0600); err == nil {
+			err = os.Rename(filepath.Join(dir, "identity.new"), filepath.Join(dir, "identity"))
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
 		key = cfg.Token
+		if os.Getenv("XP_LINK") == "https" {
+			if err = os.Remove(filepath.Join(dir, "enroll")); err != nil {
+				log.Fatal("Enrollment cleanup failed / 注册码清理失败")
+			}
+		}
 	} else if key == "" {
 		b, err := os.ReadFile(filepath.Join(dir, "identity"))
 		if err != nil {
@@ -106,7 +137,7 @@ func main() {
 		log.Fatal(err)
 	}
 	current.Store(&s)
-	socket, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("XP_PORT"))
+	socket, err := net.Listen("tcp", bind+os.Getenv("XP_PORT"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -114,6 +145,10 @@ func main() {
 		s := current.Load()
 		if r.URL.Path == "/content" {
 			serveContent(w, r, dir, key, s)
+			return
+		}
+		if os.Getenv("XP_LINK") == "https" && (r.URL.Path != "/health" || r.Method != "GET") {
+			w.WriteHeader(404)
 			return
 		}
 		if r.URL.Path != "/health" && r.URL.Path != "/check" {
@@ -139,6 +174,10 @@ func main() {
 				}
 			}
 			w.WriteHeader(403)
+			return
+		}
+		if os.Getenv("XP_LINK") == "https" {
+			w.WriteHeader(200)
 			return
 		}
 		active := 0

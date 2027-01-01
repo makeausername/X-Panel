@@ -47,6 +47,12 @@ try {
     viewport: { width: 360, height: 800 },
   });
   p.setDefaultTimeout(9500);
+  for (const url of ["/admin", "/dashboard"]) {
+    await p.goto(url);
+    await p.locator(".signin form").waitFor();
+    assert.equal(await p.locator(".signin h2").innerText(), "Sign in");
+    assert.equal(await p.locator("html").getAttribute("lang"), "en-US");
+  }
   await p.goto("/pricing?lang=en-US");
   await p.getByRole("link", { name: "Choose plan" }).click();
   await p.locator("#send").waitFor();
@@ -75,8 +81,26 @@ try {
   await p.locator(".hero h2").waitFor();
   assert.equal(await p.locator(".hero h2").textContent(), "Voyage");
   await p.screenshot({ path: ".local/onboard.png" });
+  for (const [page, area] of [
+    [p, "user"],
+    [a, "admin"],
+  ]) {
+    if (await page.locator("button.toggle").isVisible())
+      await page.locator("button.toggle").click();
+    const path = "/api/" + area + "/action/logout";
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url() === baseURL + path),
+      page.locator(".profile button").click(),
+    ]);
+    assert.equal(response.status(), 200);
+    assert.deepEqual(response.request().postDataJSON(), {});
+    await page.locator(".signin form").waitFor();
+    const state = await page.request.get("/api/" + area + "/state");
+    assert.equal(state.status(), 200);
+    assert.equal((await state.json()).me?.length ?? 0, 0);
+  }
   console.log(
-    "PASS fresh Chinese owner + MFA → product + encrypted backup → mobile English registration → checkout → active service",
+    "PASS fresh Chinese owner + MFA → product + encrypted backup → English login pages → mobile registration → checkout → active service → user and admin logout",
   );
 } finally {
   await browser.close();

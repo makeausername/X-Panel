@@ -20,7 +20,7 @@ func (r *request) localPort(offset int) int {
 	return p + offset
 }
 
-// Every local transfer has a separate reservation. A node cannot choose
+// Every bounded transfer has a separate reservation. A node cannot choose
 // a user or a charge, or report a batch issued to another instance.
 func (r *request) claim(identity string) M {
 	f := r.in
@@ -63,11 +63,18 @@ func (r *request) profile() M {
 	var name string
 	var ends time.Time
 	allowed(r.row("select n.port,n.name,s.ends from nodes n join active_service s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and s.used<s.quota and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends) == nil)
-	require(port == r.localPort(1) || port == r.localPort(2), 409, "offline")
+	if r.edge != "" {
+		require(name == r.edge && port == 443, 409, "offline")
+	} else {
+		require(port == r.localPort(1) || port == r.localPort(2), 409, "offline")
+	}
 	token := random(32)
 	r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,$3)", u, f.Node, f.Kind)
 	address := fmt.Sprintf("http://127.0.0.1:%d/content", port)
+	if r.edge != "" {
+		address = "https://" + r.edge + "/content"
+	}
 	profile := M{"version": 1, "node": name, "endpoint": address, "device": f.Device, "token": token, "expires": ends.UTC().Format(time.RFC3339)}
 	raw, err := json.MarshalIndent(profile, "", "  ")
 	check(err)

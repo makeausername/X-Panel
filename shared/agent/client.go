@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -45,12 +47,26 @@ type Config struct {
 
 var HTTP = &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
+var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+
+func Remote(origin string) bool {
+	h, ok := strings.CutPrefix(origin, "https://")
+	return ok && len(h) <= 253 && hostName.MatchString(h)
+}
+
+func target(base string) bool {
+	if os.Getenv("XP_LINK") == "https" {
+		return Remote(base)
+	}
+	u, err := url.Parse(base)
+	return os.Getenv("XP_LINK") == "" && err == nil && u.Hostname() == "127.0.0.1" && u.Scheme == "http" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == ""
+}
+
 func Post(kind, key string, data Report) (Config, error) {
 	var c Config
 	base := os.Getenv("XP_ORIGIN")
-	u, err := url.Parse(base)
-	if err != nil || u.Hostname() != "127.0.0.1" || u.Scheme != "http" || len(key) < 32 {
-		return c, errors.New("invalid sandbox target")
+	if !target(base) || len(key) < 32 {
+		return c, errors.New("invalid sync target / 同步地址错误")
 	}
 	b, err := json.Marshal(data)
 	if err != nil {

@@ -312,10 +312,34 @@ def verify(home, cfg):
         )
 
 
+def edge_config(home, cfg, host="", create=False):
+    root = home / "integration"
+    bad = "联调配置异常 / Check edge host and probe key"
+    if host:
+        require(domain(host) and host not in names(cfg) and cfg["api"], bad)
+    if create and host and not root.exists():
+        temp = Path(tempfile.mkdtemp(prefix=".edge-", dir=home))
+        write_new(temp / "host", host, 0)
+        write_new(temp / "probe", secrets.token_hex(32), 10001)
+        temp.rename(root)
+    if not root.exists():
+        return ""
+    require(not root.is_symlink() and root.stat().st_uid == 0, bad)
+    stored = (root / "host").read_text()
+    key = root / "probe"
+    require(domain(stored) and stored not in names(cfg) and cfg["api"]
+            and (not host or stored == host) and key.is_file() and not key.is_symlink()
+            and key.stat().st_uid == 10001 and stat.S_IMODE(key.stat().st_mode) == 0o600
+            and re.fullmatch("[a-f0-9]{64}", key.read_text()), bad)
+    return stored
+
+
 def compose(home, cfg, *args, quiet=False, timeout=180):
+    edge = edge_config(home, cfg)
     values = dict(
         ENV,
         XP_HOME=str(home),
+        XP_EDGE_HOST=edge,
         XP_IMAGE="x-panel-" + home.name + ":ci",
         XP_BIND="0.0.0.0" if cfg["ip"] else "127.0.0.1",
         XP_SITE=cfg["site"],
@@ -333,6 +357,7 @@ def compose(home, cfg, *args, quiet=False, timeout=180):
             home.name,
             "-f",
             str(HERE / "compose.yaml"),
+            *(["-f", str(HERE / "integration.yaml")] if edge else []),
             *args,
         ],
         env=values,
@@ -437,7 +462,7 @@ def install(home, cfg):
         write_new(home / "initialized", "db\n", 0)
     dc("run", "--rm", "--no-deps", "migrate")
     dc("run", "--rm", "--no-deps", "panel", "server", "--preflight")
-    dc("up", "-d", "--no-build", "panel", "gateway")
+    dc("up", "-d", "--no-build", "panel", "gateway", *(["external-probe"] if cfg["ip"] and edge_config(home, cfg) else []))
     for _ in range(60):
         try:
             health(home, cfg)
@@ -469,6 +494,7 @@ def main():
         "--public", action="store_true", help="公网 HTTPS / Enable public HTTPS"
     )
     parser.add_argument("--public-ip", default="", help="预期 IPv4 / Expected IPv4")
+    parser.add_argument("--edge-host", default="", help="启用双机联调 / Enable integration on an existing installation")
     args = parser.parse_args()
     require(
         re.fullmatch("[a-z][a-z0-9-]{0,24}", args.instance),
@@ -513,8 +539,10 @@ def main():
                     "安装任务已运行 / Another installation is running"
                 ) from None
         existing = home.exists()
+        require(not args.edge_host or existing, "请先安装面板 / Install the base panel first")
         if existing:
             verify(home, cfg)
+            edge_config(home, cfg, args.edge_host)
         if args.action == "status":
             require(existing, "尚未安装 / Not installed")
             health(home, cfg)
@@ -542,6 +570,7 @@ def main():
                     "已有同名项目 / Existing Compose project, restore its state",
                 )
                 initialize(home, cfg)
+            edge_config(home, cfg, args.edge_host, create=True)
             install(home, cfg)
 
 

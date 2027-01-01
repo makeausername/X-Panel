@@ -5,9 +5,9 @@ info:
     In staging the gateway routes HTTPS to a private Unix socket. Unknown authority or
     mismatched API area returns 403. Only the configured host handles its own session.
     Writes require the matching HTTPS Origin and X-Panel header. A separate public API
-    host, when set, only serves GET /api/public/site and /health. Redirects are for pages only.
-    The restricted rehearsal action list applies, plus user login and logout. Node sync stays disabled.
-  version: 0.3.0
+    host serves GET /api/public/site and /health. Redirects are for pages only.
+    Default staging adds user login and logout. Explicit integration enables scoped sync on the API host and the actions in integration.md.
+  version: 0.4.0
 paths:
   /health:
     get:
@@ -40,7 +40,7 @@ paths:
       - $ref: '#/components/parameters/Area'
       - {name: action, in: path, required: true, schema: {type: string}}
     post:
-      summary: Same-origin session and explicit UI header. HTTPS rehearsal also requires matching Origin and only permits admin setup, authentication and site editing. Never retry a payment with a new key.
+      summary: Same-origin session and explicit UI header. HTTPS rehearsal also requires matching Origin and only permits admin setup, authentication and site editing. Integration adds restricted test mailbox and balance operations per integration.md. Never retry a payment with a new key.
       parameters:
         - {name: X-Panel, in: header, required: true, schema: {type: string, enum: [local]}}
       requestBody:
@@ -57,7 +57,7 @@ paths:
         '429': {description: Rate limited}
   /sync/v1/{kind}:
     post:
-      summary: Disabled in HTTPS rehearsal (404). Local node or probe, bearer per identity. Retain and retry the same batch ID until acknowledged.
+      summary: Disabled in baseline rehearsal and staging (404). Integration mode requires the configured API host and an independent HTTPS bearer per identity. Retain and retry the same batch ID until acknowledged.
       security: [{agent: []}]
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [enroll, node, probe, claim, complete]}}

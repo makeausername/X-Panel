@@ -17,6 +17,8 @@ var color = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 func (r *request) adminCommand() M {
 	f := r.in
 	switch r.action {
+	case "testCode":
+		return r.testCode()
 	case "validateSite", "saveSite", "publishSite", "restoreSite":
 		return r.editSite()
 	case "metadata", "cloneNode", "renewNode":
@@ -132,7 +134,7 @@ func (r *request) adminCommand() M {
 	case "node":
 		allowed(r.can("tech"))
 		r.reauth()
-		valid(f.Name != "" && safeCode.MatchString(f.Group))
+		valid(f.Name != "" && safeCode.MatchString(f.Group) && (r.edge == "" || f.Name == r.edge))
 		token := random(32)
 		id := r.count("insert into nodes(name,group_name,digest,expires) values($1,$2,$3,now()+interval '10 minutes') returning id", f.Name, f.Group, hash(token))
 		return M{"secret": token, "id": id}

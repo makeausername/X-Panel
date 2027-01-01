@@ -10,7 +10,7 @@ import (
 
 func (r *request) snapshot() M {
 	uid := r.me.ID
-	d := M{"setup": r.count("select count(*) from accounts where role='owner'") == 0,
+	d := M{"integration": r.edge != "", "setup": r.count("select count(*) from accounts where role='owner'") == 0,
 		"settings": r.list("select notice_version,branding,bonus,reward,signup_invite,policy,policy_en,name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
 		"plans":    r.list("select * from plans where active and (segment='' or segment=(select segment from accounts where id=$1)) order by rank,price,id limit 200", uid),
 		"time":     time.Now().UTC()}

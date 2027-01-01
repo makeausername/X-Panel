@@ -1,4 +1,10 @@
 {
+  "integration": "隔离联调",
+  "testInbox": "仅使用 @example.invalid 测试邮箱。请向站点所有者索取对应操作的验证码，10 分钟内有效。",
+  "testCode": "签发测试验证码",
+  "balanceHint": "使用站内测试余额结算，不会从外部账户扣款。",
+  "networkProfile": "选择已登记设备和可用节点。每次 HTTPS 测试传输 1 MiB，按节点倍率计入用量。",
+  "integrationFile": "HTTPS 测试配置",
   "home": "工作台",
   "portal": "我的服务",
   "shop": "选购套餐",

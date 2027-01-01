@@ -36,16 +36,26 @@ export function Orders({
       <div className="actions">
         {!admin && o.status === "pending" && (
           <>
-            {["pay", "balance", "delay", "cancel"].map((a) => (
+            {(s.integration
+              ? ["balance", "cancel"]
+              : ["pay", "balance", "delay", "cancel"]
+            ).map((a) => (
               <Button
                 key={a}
-                variant={a === "pay" ? "primary" : "outline"}
+                variant={
+                  a === (s.integration ? "balance" : "pay")
+                    ? "primary"
+                    : "outline"
+                }
                 onClick={() =>
                   ask({
                     action: a === "delay" ? "pay" : a,
                     title: a,
                     data: { ...data, kind: a },
-                    hint: hint + " · " + t("orderHint"),
+                    hint:
+                      hint +
+                      " · " +
+                      t(s.integration ? "balanceHint" : "orderHint"),
                   })
                 }
               >
@@ -157,7 +167,7 @@ export function Orders({
               {t(receipt.status)}
             </p>
             <h2>{money(receipt.amount, receipt.currency)}</h2>
-            <p>{t("orderHint")}</p>
+            <p>{t(s.integration ? "balanceHint" : "orderHint")}</p>
             <Button onClick={() => window.print()}>{t("print")}</Button>
           </Panel>
         </article>

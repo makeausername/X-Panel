@@ -18,6 +18,7 @@ import (
 )
 
 type environment struct {
+	edge                                  string
 	gateway                               *gateway
 	origin, addr, dsn, setup, node, probe string
 	tlsConfig                             *tls.Config
@@ -89,6 +90,10 @@ func config(command string) (environment, error) {
 		return e, nil
 	}
 	stage := get("XP_MODE") == "staging"
+	e.edge = get("XP_EDGE_HOST")
+	if e.edge != "" && !stage {
+		return e, invalidConfig
+	}
 	if !stage && get("XP_MODE") != "rehearsal" {
 		return e, invalidConfig
 	}
@@ -103,6 +108,20 @@ func config(command string) (environment, error) {
 		g := &gateway{site: get("XP_SITE"), portal: get("XP_PORTAL"), admin: get("XP_ADMIN"), public: get("XP_PUBLIC_API")}
 		if g.validate() != nil || dir != "/run/keys" || port != "" || e.origin != "" {
 			return e, invalidConfig
+		}
+		if e.edge != "" {
+			_, edgeErr := rehearsalAddress("https://" + e.edge + ":8443")
+			if edgeErr != nil || g.public == "" || e.edge == g.public || e.edge == g.admin || e.edge == g.portal || e.edge == g.site {
+				return e, invalidConfig
+			}
+
+			if command != "migrate" {
+				raw, err := readPrivate("/run/probe-key")
+				e.probe = strings.TrimSpace(string(raw))
+				if err != nil || !secretText.MatchString(e.probe) {
+					return e, invalidConfig
+				}
+			}
 		}
 		e.gateway = g
 		e.addr = "/run/panel/http.sock"
@@ -126,6 +145,9 @@ func config(command string) (environment, error) {
 			return e, invalidConfig
 		}
 		if stage {
+			if e.probe == e.setup {
+				return e, invalidConfig
+			}
 			break
 		}
 		cert, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
@@ -201,8 +223,8 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
 		return err
 	}
 	if mode == "rehearsal" || mode == "staging" {
-		_, err = tx.ExecContext(ctx, `REVOKE CREATE ON SCHEMA public FROM PUBLIC;
- UPDATE settings SET registration=false,payments=false;
+		grants := `REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
  GRANT USAGE ON SCHEMA public TO xp_runtime;
  REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM xp_runtime;
  GRANT SELECT ON ALL TABLES IN SCHEMA public TO xp_runtime;
@@ -210,7 +232,13 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
  GRANT UPDATE(last_step,recovery) ON accounts TO xp_runtime;
  GRANT UPDATE(id) ON settings TO xp_runtime;
  GRANT DELETE ON sessions TO xp_runtime;
- GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO xp_runtime;`)
+ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO xp_runtime;`
+		if mode == "staging" && os.Getenv("XP_EDGE_HOST") != "" {
+			grants += integrationGrants
+		} else {
+			grants += " UPDATE settings SET registration=false,payments=false;"
+		}
+		_, err = tx.ExecContext(ctx, grants)
 		if err != nil {
 			return err
 		}

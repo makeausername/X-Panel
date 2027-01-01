@@ -204,7 +204,10 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
           <p>{t(isAdmin ? "adminIntro" : "intro")}</p>
         </div>
         <Globe />
-        <small>{t("local")} · 0.3</small>
+        <small>
+          {t(s.integration ? "integration" : "local")} ·{" "}
+          {s.integration ? "0.4" : "0.3"}
+        </small>
       </section>
       <section className="signin">
         <div className="loginbox">
@@ -231,7 +234,8 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
                 <Fields fields={fields} />
                 {msg && <p role="status">{msg}</p>}
                 {error && <p role="alert">{error}</p>}
-                {verify && (
+                {verify && s.integration && <p>{t("testInbox")}</p>}
+                {verify && !s.integration && (
                   <Button
                     id="send"
                     variant="outline"
@@ -567,7 +571,9 @@ export function mount(
               {open ? <X /> : <Menu />}
             </Button>
             <h1>{t(selected)}</h1>
-            <div className="sandbox">{t("local")}</div>
+            <div className="sandbox">
+              {t(s.integration ? "integration" : "local")}
+            </div>
             {tools}
           </div>
           <div className="canvas">

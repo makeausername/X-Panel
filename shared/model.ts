@@ -240,6 +240,7 @@ export interface State {
 
   grant?: { instance: string; status: string; expires: number };
   backup?: { state: string; at: string };
+  integration?: boolean;
   setup: boolean;
   time: string;
   me?: Account[];
