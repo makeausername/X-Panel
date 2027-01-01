@@ -29,7 +29,7 @@ func (r *request) claim(identity string) M {
 	var group string
 	allowed(r.row("select id,group_name,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
 	var uid, speed, available int64
-	allowed(r.row("select a.id from accounts a join credentials c on c.uid=a.id where c.digest=$1 and not a.suspended for update of a,c", hash(f.Token)).Scan(&uid) == nil)
+	allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
 	allowed(r.row("select speed,quota*100-coalesce((select sum(hundredths)::bigint from rated_usage b where b.uid=s.uid and b.happened>=s.cycle_start and b.happened<s.ends),0) from active_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
 	pending := r.count("select coalesce(sum(mib*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
@@ -60,16 +60,20 @@ func (r *request) profile() M {
 	r.reauth()
 	valid(f.Kind == "json" || f.Kind == "yaml")
 	var port int
-	var name string
+	var name, group string
 	var ends time.Time
-	allowed(r.row("select n.port,n.name,s.ends from nodes n join active_service s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and s.used<s.quota and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends) == nil)
+	allowed(r.row("select n.port,n.name,s.ends,n.group_name from nodes n join active_service s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and s.used<s.quota and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
+	r.requireEdge(group)
+	r.count("select id from accounts where id=$1 for update", u)
 	if r.edge != "" {
 		require(name == r.edge && port == 443, 409, "offline")
 	} else {
 		require(port == r.localPort(1) || port == r.localPort(2), 409, "offline")
 	}
 	token := random(32)
-	r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
+	// Retire legacy account-wide profiles once, without invalidating sibling devices.
+	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
+	require(r.exec("update devices set profile_digest=$1 where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,$3)", u, f.Node, f.Kind)
 	address := fmt.Sprintf("http://127.0.0.1:%d/content", port)
 	if r.edge != "" {
@@ -103,7 +107,7 @@ func (r *request) manageNode() M {
 			valid(len(f.Name) > 0 && len(f.Name) < 80)
 			r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity from nodes where id=$3 returning id", f.Name, hash(token), f.ID)
 		} else {
-			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,heartbeat=null,checked=null,port=0,running=false where id=$2 and name<>'Local 01' and not revoked and not exists(select 1 from transfers where node=$2 and completed is null and expires>now())", hash(token), f.ID) == 1, 409, "changed")
+			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,revoked=false,heartbeat=null,checked=null,port=0,running=false,revision=revision+1 where id=$2 and name<>'Local 01' and (not revoked or name=$3) and not exists(select 1 from transfers where node=$2 and completed is null and expires>now())", hash(token), f.ID, r.edge) == 1, 409, "changed")
 		}
 		return M{"secret": token}
 	}

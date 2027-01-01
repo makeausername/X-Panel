@@ -50,7 +50,13 @@ export function Store({ model: m, en, path, preview }: Props) {
   const text = (pair?: Pair) => (pair ? pick(pair.zh, pair.en) : "");
   const copy = (key: string) => text(d.copy[key]);
   const url = (p: string) => p + "?lang=" + lang;
-  const visible = (id: string) => !d.hidden.includes(id);
+  const visible = (id: string) =>
+    !d.hidden.includes(id) &&
+    (!m.integration ||
+      preview ||
+      routes[path] === id ||
+      ((id !== "coverage" || !!m.regions?.length) &&
+        (id !== "downloads" || !!m.clients?.length)));
   const [menu, open] = useState(false),
     [os, change] = useState(platform),
     [query, search] = useState("");
@@ -113,7 +119,12 @@ export function Store({ model: m, en, path, preview }: Props) {
   const status =
     (m.health?.[0]?.state as "normal" | "degraded" | "unknown") || "unknown";
   function section(id: string) {
-    const title = <h2>{copy(id)}</h2>;
+    const title =
+      target === id ? (
+        <h1 className="subTitle">{copy(id)}</h1>
+      ) : (
+        <h2>{copy(id)}</h2>
+      );
     const extra = d.custom[Number(id.slice(5))];
     switch (id) {
       case "hero":
@@ -275,7 +286,9 @@ export function Store({ model: m, en, path, preview }: Props) {
                   value={query}
                   onChange={(e) => search(e.target.value)}
                 />
-                {!articles.length && <p>{t.nothing}</p>}
+                {!articles.length && (
+                  <p>{query.trim() ? t.nothing : t.emptyHelp}</p>
+                )}
                 {articles.map((x) => (
                   <details key={x.id}>
                     <summary>
@@ -336,8 +349,8 @@ export function Store({ model: m, en, path, preview }: Props) {
         return (
           <div className="service">
             <div>
-              <h2>{copy(id)}</h2>
-              <p>{t.probe}</p>
+              {title}
+              <p>{m.integration ? t.edgeProbe : t.probe}</p>
             </div>
             <strong className={status}>
               <i />
@@ -363,7 +376,11 @@ export function Store({ model: m, en, path, preview }: Props) {
       case "terms":
         return (
           <>
-            <h2>{t.terms}</h2>
+            {target === id ? (
+              <h1 className="subTitle">{t.terms}</h1>
+            ) : (
+              <h2>{t.terms}</h2>
+            )}
             <p>
               {copy("terms") || pick(base.policy, base.policy_en) || t.noTerms}
             </p>
@@ -487,7 +504,12 @@ export function Store({ model: m, en, path, preview }: Props) {
             </a>
           </div>
           <div className="contacts">
-            <a href={url("/terms")}>{t.terms}</a>
+            {(!m.integration ||
+              copy("terms") ||
+              copy("privacy") ||
+              pick(base.policy, base.policy_en)) && (
+              <a href={url("/terms")}>{t.terms}</a>
+            )}
             <a href={url("/dashboard") + "#supportPage"}>
               <Ticket />
               {t.contact}
@@ -516,7 +538,8 @@ export function Store({ model: m, en, path, preview }: Props) {
               © {new Date().getFullYear()} {copy("footer") || name}
             </small>
             <small>
-              <CheckCircle2 size={14} /> {t.local}
+              <CheckCircle2 size={14} />{" "}
+              {m.integration ? t.integration : t.local}
             </small>
           </div>
         </div>

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -66,6 +67,11 @@ func (g gateway) route(c *gin.Context, integration bool) bool {
 		dest = g.portal
 	case p == "/" && host != g.site:
 		target := "/dashboard"
+		if host == g.portal {
+			if ref, err := strconv.ParseInt(r.URL.Query().Get("ref"), 10, 64); err == nil && ref > 0 {
+				target = "/register?ref=" + strconv.FormatInt(ref, 10)
+			}
+		}
 		if host == g.admin {
 			target = "/admin"
 		}

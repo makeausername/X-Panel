@@ -205,6 +205,7 @@ body {
   font-weight: 690;
   text-wrap: balance;
 }
+.website .part h1.subTitle,
 .website h2 {
   font-size: clamp(30px, 3vw, 46px);
   font-weight: 675;

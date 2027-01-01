@@ -282,7 +282,7 @@ function Admin(props: PageProps) {
               "plan",
               "price",
               "months",
-              "quota",
+              "quotaTitle",
               "devicesN",
               "group",
               "status",
@@ -380,12 +380,23 @@ function Admin(props: PageProps) {
             items={
               s.revenue!.length
                 ? s.revenue!.map((x) => [
-                    x.currency,
+                    t("total") + " · " + x.currency,
                     money(x.total, x.currency),
                   ])
                 : [["total", "—"]]
             }
           />
+          <Stats
+            items={[
+              [
+                "walletSales",
+                s.walletSales
+                  ?.map((v) => money(v.total, v.currency))
+                  .join(" / ") || "—",
+              ],
+            ]}
+          />
+          <p className="muted">{t("salesNote")}</p>
           <Panel title="daily">
             <Table
               heads={["time", "currency", "amount"]}
@@ -489,7 +500,7 @@ function Admin(props: PageProps) {
                   </div>
                   <div>
                     <small>{t("used")}</small>
-                    {dataSize(n.mib)} · {n.pending}
+                    {dataSize(n.mib)} · {t("backlog")} {n.pending + n.backlog}
                   </div>
                 </div>
                 {can("tech") && !n.revoked && (
@@ -555,7 +566,7 @@ function Admin(props: PageProps) {
                             title: "revoke",
                             fields: [pass],
                             data: { id: n.id },
-                            hint: n.name,
+                            hint: n.name + " · " + t("revokeWarning"),
                           })
                         }
                       >

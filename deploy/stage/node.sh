@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
 fail(){ echo "$*" >&2; exit 1; }
-[[ $EUID = 0 && $# = 5 ]] || fail '用法 / Usage: sudo bash node.sh build|start|status EDGE API PORTAL REV'
+[[ $EUID = 0 && $# = 5 ]] || fail '用法 / Usage: sudo bash node.sh build|start|reenroll|status EDGE API PORTAL REV'
 export XP_EDGE_HOST="$2" XP_API="$3" XP_PORTAL="$4" XP_REV="$5" XP_HOME=/var/lib/xp-edge-test
 [[ "$XP_REV" =~ ^[0-9a-f]{40}$ ]] || fail '提交号无效 / Invalid commit'
 unset DOCKER_CONTEXT DOCKER_HOST
@@ -24,16 +24,21 @@ case "$1" in
       printf '%s\n' "$2" "$3" "$4" > "$XP_HOME/hosts"
    fi
    ;;
- start)
+ start|reenroll)
    cmp -s "$XP_HOME/hosts" <(printf '%s\n' "$2" "$3" "$4") || fail '域名变更 / Host mismatch'
-   if [[ ! -s "$XP_HOME/node/identity" && ! -s "$XP_HOME/node/enroll" ]]; then
+   if [[ "$1" = reenroll || ( ! -s "$XP_HOME/node/identity" && ! -s "$XP_HOME/node/enroll" ) ]]; then
      [[ ! -t 0 ]] || fail '请通过标准输入提供注册码 / Supply enrollment on stdin'
-     python3 -B -c 'import os,re,sys
+     python3 -B -c 'import os,re,sys,tempfile
 v=sys.stdin.read(128).strip()
 if not re.fullmatch("[0-9a-f]{64}",v):sys.exit("Invalid code / 注册码无效")
-with open("/var/lib/xp-edge-test/node/enroll","x") as f:
+folder="/var/lib/xp-edge-test/node"
+with tempfile.NamedTemporaryFile(dir=folder,mode="w",delete=False) as f:
     os.fchown(f.fileno(),10001,10001)
-    f.write(v)'
+    f.write(v)
+os.replace(f.name,folder+("/replace" if sys.argv[1]=="reenroll" else "/enroll"))' "$1"
+     if [[ "$1" = reenroll ]]; then
+       dc up -d --no-build --force-recreate node
+     fi
    fi
    dc up -d --no-build
    ;;

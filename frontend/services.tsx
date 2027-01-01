@@ -120,7 +120,7 @@ export function Clients({ s, go }: PageProps) {
       ))}
       {!assets.length && (
         <>
-          <p>{t("noLink")}</p>
+          <p>{t(s.integration ? "testGuide" : "noLink")}</p>
           <Button variant="outline" onClick={() => go("supportPage")}>
             {t("supportPage")}
           </Button>
@@ -236,20 +236,31 @@ export function Subscriptions(props: PageProps) {
                   ? "maintenance"
                   : !x.fresh
                     ? "down"
-                    : x.reachable
-                      ? "normal"
-                      : "unknown"
+                    : !x.synced
+                      ? "syncPending"
+                      : !x.observed
+                        ? "unknown"
+                        : x.reachable
+                          ? "normal"
+                          : "down"
               }
             />,
             x.checked ? date(x.checked) : "—",
             <Button
               variant="outline"
-              disabled={!device || !x.fresh || x.maintenance}
+              disabled={
+                !device ||
+                !x.fresh ||
+                x.maintenance ||
+                !x.synced ||
+                !x.observed ||
+                !x.reachable
+              }
               onClick={() =>
                 ask({
                   title: "profileIssue",
                   action: "profile",
-                  hint: t("profileWarning"),
+                  hint: t("deviceWarning"),
                   fields: [pass],
                   data: { node: x.id, device, kind: format },
                   after: (v) => {

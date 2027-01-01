@@ -14,7 +14,7 @@ func (r *request) extendedState(d M, admin bool) {
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {
-		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.maintenance,n.reachable and n.checked>now()-interval '45 seconds' as reachable,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join active_service s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join active_service s using(group_name) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
 		return
 	}
 	if r.can("finance audit") {

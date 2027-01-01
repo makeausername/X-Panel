@@ -28,6 +28,12 @@ bash deploy/stage/node.sh start "$EDGE" "$API" "$PORTAL" "$REV"
 bash deploy/stage/node.sh status "$EDGE" "$API" "$PORTAL" "$REV"
 ```
 
+C9 升级先构建并启动新节点，验证旧面板同步后再切换面板。新增设备摘要列为空时可读旧凭据。首次签发设备配置会废止原共用配置。回退优先恢复匹配版本的程序，保留新增列和流水，旧面板不能使用设备独立配置，须重新签发。不要直接覆盖业务库。
+
+仅在后台确认撤销或重置身份后，将新接入码从受保护的标准输入传给 `node.sh reenroll`，参数与 start 相同。保留节点 ID、历史和待确认批次。检查旧身份失效、探针与同步版本。接入失败重新申请，普通重启不得更换身份。
+
+Upgrade the node first. Keep the additive device column, ledger and previous images. Legacy shared access ends on first device issue. An older panel needs replacement profiles. After an intentional identity reset only, supply a fresh enrollment code on protected stdin to `node.sh reenroll` with the same arguments as start. Verify synchronization, probe and pending receipts. Request a fresh code if interrupted.
+
 若更新失败，停止新探针和节点，切回已保存的 C3 源码与镜像，使用原参数执行 C3 安装并核对身份。C3 会关闭注册与支付。原目录和数据库保留，禁止覆盖回退后新增的业务数据。下次重新启用前复核 integration 目录与运行凭据。
 
 On failure stop the new probe and node, restore the pinned C3 source and image, rerun C3 with the original arguments and verify identities. C3 closes registration and payments. Preserve the database and the integration directory. Review credentials before reactivation. Never overwrite new business data.

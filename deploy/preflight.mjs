@@ -42,6 +42,7 @@ for (const file of [
   "dist/index.html",
   "dist/site/index.html",
   "server/migrations/006_storefront.sql",
+  "server/migrations/007_device_keys.sql",
   "dist/admin/index.html",
   "package-lock.json",
   "go.sum",

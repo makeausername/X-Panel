@@ -51,6 +51,7 @@ type Article = {
   id: number;
 };
 export type SiteModel = {
+  integration?: boolean;
   design: Design;
   base: {
     name: string;

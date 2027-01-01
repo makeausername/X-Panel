@@ -330,6 +330,10 @@ export function Tickets({ s, ask }: PageProps) {
                       ask({
                         action: "reply",
                         title: "reply",
+                        hint:
+                          selected.status === "closed"
+                            ? t(admin ? "replyClosedStaff" : "replyClosed")
+                            : undefined,
                         data: { id: selected.id },
                         fields: [
                           [
@@ -371,6 +375,10 @@ export function Tickets({ s, ask }: PageProps) {
               ask({
                 action: "reply",
                 title: "reply",
+                hint:
+                  selected.status === "closed"
+                    ? t(admin ? "replyClosedStaff" : "replyClosed")
+                    : undefined,
                 data: { id: selected.id },
                 fields: admin
                   ? [

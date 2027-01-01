@@ -12,6 +12,7 @@ import {
   date,
   money,
   dataSize,
+  eventText,
   download,
   call,
 } from "../shared/ui";
@@ -392,7 +393,16 @@ export function Network(props: PageProps) {
                 ["version", n.build || "—"],
                 [
                   "probeSource",
-                  n.observed ? n.probe_source + " · " + n.latency + " ms" : "—",
+                  n.observed
+                    ? t(
+                        n.probe_source === "external"
+                          ? "externalProbe"
+                          : "internalProbe",
+                      ) +
+                      " · " +
+                      n.latency +
+                      " ms"
+                    : "—",
                 ],
                 ["memory", dataSize(Math.round(n.memory / 1048576))],
                 ["cpuTime", n.cpu_ms + " ms"],
@@ -419,77 +429,80 @@ export function Network(props: PageProps) {
                 </div>
               ))}
             </div>
-            {can && !n.revoked && (
-              <div className="actions">
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    ask({
-                      title: "metadata",
-                      action: "metadata",
-                      data: { id: n.id },
-                      hint: n.name + " · " + t("fleetHint"),
-                      fields: [
-                        ["region", "region", n.region],
-                        ["carrier", "carrier", n.carrier],
-                        num("rank", "rank", n.priority),
-                        num("rate", "rateUnits", n.rate),
-                        num("cost", "costUnits", n.cost),
-                        num("capacity", "capacity", n.capacity),
-                        num(
-                          "days",
-                          "retireDays",
-                          n.retired_at
-                            ? Math.max(
-                                1,
-                                Math.ceil(
-                                  (Date.parse(n.retired_at) - Date.now()) /
-                                    86400000,
-                                ),
-                              )
-                            : 0,
-                        ),
-                        pass,
-                      ],
-                    })
-                  }
-                >
-                  {t("metadata")}
-                </Button>
-                {!s.integration && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      ask({
-                        title: "cloneNode",
-                        action: "cloneNode",
-                        data: { id: n.id },
-                        fields: [["name", "name", n.name + " 2"], pass],
-                        hint: t("enrollHint"),
-                      })
-                    }
-                  >
-                    {t("cloneNode")}
-                  </Button>
-                )}
-                {n.name !== "Local 01" && (
-                  <Button
-                    variant="danger"
-                    onClick={() =>
-                      ask({
-                        title: "renewNode",
-                        action: "renewNode",
-                        data: { id: n.id },
-                        fields: [pass],
-                        hint: t("renewHint"),
-                      })
-                    }
-                  >
-                    {t("renewNode")}
-                  </Button>
-                )}
-              </div>
-            )}
+            {can &&
+              (!n.revoked || (s.integration && n.name === s.edgeHost)) && (
+                <div className="actions">
+                  {!n.revoked && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "metadata",
+                          action: "metadata",
+                          data: { id: n.id },
+                          hint: n.name + " · " + t("fleetHint"),
+                          fields: [
+                            ["region", "region", n.region],
+                            ["carrier", "carrier", n.carrier],
+                            num("rank", "rank", n.priority),
+                            num("rate", "rateUnits", n.rate),
+                            num("cost", "costUnits", n.cost),
+                            num("capacity", "capacity", n.capacity),
+                            num(
+                              "days",
+                              "retireDays",
+                              n.retired_at
+                                ? Math.max(
+                                    1,
+                                    Math.ceil(
+                                      (Date.parse(n.retired_at) - Date.now()) /
+                                        86400000,
+                                    ),
+                                  )
+                                : 0,
+                            ),
+                            pass,
+                          ],
+                        })
+                      }
+                    >
+                      {t("metadata")}
+                    </Button>
+                  )}
+                  {!s.integration && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "cloneNode",
+                          action: "cloneNode",
+                          data: { id: n.id },
+                          fields: [["name", "name", n.name + " 2"], pass],
+                          hint: t("enrollHint"),
+                        })
+                      }
+                    >
+                      {t("cloneNode")}
+                    </Button>
+                  )}
+                  {n.name !== "Local 01" && (
+                    <Button
+                      variant="danger"
+                      onClick={() =>
+                        ask({
+                          title: "renewNode",
+                          action: "renewNode",
+                          data: { id: n.id },
+                          fields: [pass],
+                          hint: t("renewHint"),
+                        })
+                      }
+                    >
+                      {t("renewNode")}
+                    </Button>
+                  )}
+                </div>
+              )}
           </article>
         ))}
       </Panel>
@@ -650,7 +663,7 @@ export function Jobs({ s, ask }: PageProps) {
             x.uid,
             t(x.channel),
             x.lang,
-            t(x.kind) + " · " + x.message,
+            eventText(x.kind, x.message),
             <Badge label={x.status === "pending" ? "waitingJob" : x.status} />,
             x.attempts < 5 && x.status !== "pending" && (
               <Button

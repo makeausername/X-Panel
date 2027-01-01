@@ -201,6 +201,8 @@ export interface State {
     rate: number;
     maintenance: boolean;
     fresh: boolean;
+    observed: boolean;
+    synced: boolean;
     checked: string | null;
     reachable: boolean | null;
   }[];
@@ -241,6 +243,8 @@ export interface State {
   grant?: { instance: string; status: string; expires: number };
   backup?: { state: string; at: string };
   integration?: boolean;
+  siteURL?: string;
+  walletSales?: { total: number; currency: string }[];
   edgeHost?: string;
   setup: boolean;
   time: string;

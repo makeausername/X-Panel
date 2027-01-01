@@ -266,6 +266,14 @@ assert.equal((await user()).services[0].used, initial.services[0].used + 3);
 assert.equal(usage.rate, 150);
 assert.ok((await admin()).online.some((x) => x.uid === uid));
 await admin("metadata", { id: 1, rate: 100, ...pw });
+const sibling = (await user()).devices.find((d) => d.id !== device);
+assert.ok(sibling);
+const siblingProfile = await user("profile", {
+  device: sibling.id,
+  node: 1,
+  kind: "json",
+  password: login.password,
+});
 const yaml = await user("profile", {
   device,
   node: 1,
@@ -274,6 +282,20 @@ const yaml = await user("profile", {
 });
 assert.ok(yaml.secret.includes("endpoint:"));
 assert.notEqual((await transfer(device)).status, 200);
+await wait(4200);
+const useSibling = (id) =>
+  fetch(siblingProfile.endpoint, {
+    method: "POST",
+    headers: {
+      "X-Device": String(id),
+      Authorization: "Bearer " + siblingProfile.token,
+    },
+  });
+assert.notEqual((await useSibling(device)).status, 200);
+const liveSibling = await useSibling(sibling.id);
+assert.equal(liveSibling.status, 200);
+assert.equal((await liveSibling.arrayBuffer()).byteLength, 1048576);
+assert.ok((await user()).devices.every((d) => !("profile_digest" in d)));
 console.log(
   "PASS scoped profile, real 1 MiB loopback transfer, device checks, billing multiplier and credential revocation",
 );

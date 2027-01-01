@@ -59,11 +59,12 @@ func (r *request) edgeProbe() {
 
 func (r *request) requireEdge(group string) {
 	if r.edge != "" {
-		require(r.count("select count(*) from nodes where name=$1 and group_name=$2 and enrolled and not revoked and not maintenance and running and reachable and checked>now()-interval '45 seconds' and heartbeat>now()-interval '45 seconds'", r.edge, group) == 1, 409, "offline")
+		require(r.count("select count(*) from (select id from nodes where name=$1 and group_name=$2 and enrolled and not revoked and not maintenance and running and reachable and applied=revision and (retired_at is null or retired_at>now()) and checked>now()-interval '45 seconds' and heartbeat>now()-interval '45 seconds' for share) ready", r.edge, group) == 1, 409, "offline")
 	}
 }
 
 const integrationGrants = `
+GRANT UPDATE(profile_digest) ON devices TO xp_runtime;
 GRANT INSERT ON mailbox,plans,coupons,orders,ledger,periods,devices,credentials,tickets,replies,nodes,usage_batches,reminders,observations,articles,alerts,wallet_ops,gift_cards,refund_cases,transfers,accesses,incidents,outbox,assets TO xp_runtime;
 GRANT UPDATE ON accounts,settings,plans,coupons,orders,periods,credentials,tickets,nodes,articles,alerts,gift_cards,refund_cases,transfers,incidents,tasks,outbox,assets TO xp_runtime;
 GRANT DELETE ON mailbox,devices,observations,outbox TO xp_runtime;

@@ -82,6 +82,8 @@ func (r *request) userCommand() M {
 	case "credential":
 		r.reauth()
 		require(r.count("select count(*) from active_service where uid=$1 and used<quota", u) == 1, 409, "limit")
+		r.count("select id from accounts where id=$1 for update", u)
+		r.exec("update devices set profile_digest=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}
@@ -103,11 +105,15 @@ func (r *request) balance(uid int64, currency string) int64 {
 func (r *request) settle(retry bool) M {
 	f := r.in
 	var uid, amount, months, plan int64
-	var status, currency string
+	var status, currency, targetGroup string
 	var created time.Time
 	var kind string
-	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan,kind from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan, &kind))
+	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan,kind,snapshot->>'group_name' from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan, &kind, &targetGroup))
 	allowed(retry || uid == r.me.ID)
+	// Follow the node -> account lock order used by transfer claims.
+	if !retry && status == "pending" && r.action == "balance" && time.Since(created) < 30*time.Minute {
+		r.requireEdge(targetGroup)
+	}
 	r.count("select id from accounts where id=$1 for update", uid)
 	if !retry {
 		if status == "paid" || status == "processing" || status == "refunded" {

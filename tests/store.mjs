@@ -254,7 +254,8 @@ try {
   }
   for (const path of ["/pricing", "/download", "/docs", "/status", "/terms"]) {
     await p.goto(path + "?lang=en-US");
-    await expect(p.locator("main h2").first()).toBeVisible();
+    await expect(p.locator("main h1")).toHaveCount(1);
+    await expect(p.locator("main h1")).toBeVisible();
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,

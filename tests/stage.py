@@ -274,7 +274,8 @@ class Lifecycle(unittest.TestCase):
                 node = manage("node", name="node.shop.test", group="default")
                 key = sync("enroll", node["secret"])["token"]
                 sync("enroll", node["secret"], 403)
-                sync("node", key, port=443, running=True)
+                revision = sync("node", key, port=443, running=True)["revision"]
+                sync("node", key, port=443, running=True, revision=revision)
                 probe = (home / "integration/probe").read_text()
                 sync("probe", key, 403, port=443)
                 sync("node", probe, 403, port=443)
@@ -304,6 +305,11 @@ class Lifecycle(unittest.TestCase):
                 act("redeem",code=gift)
                 act("redeem",409,code=gift)
                 oid = act("order",id=plan["id"],revision=1,key=os.urandom(12).hex())["id"]
+                sync("probe", probe, reachable=False, port=443, latency=50)
+                self.assertEqual(act("balance",409,id=oid)["error"],"offline")
+                self.assertEqual(state()["wallet"][0]["balance"],500)
+                self.assertFalse(state()["services"])
+                sync("probe", probe, reachable=True, port=443, latency=5)
                 for _ in range(2):
                     self.assertEqual(act("balance",id=oid)["status"], "paid")
                 self.assertEqual(state()["wallet"][0]["balance"],400)
@@ -311,17 +317,30 @@ class Lifecycle(unittest.TestCase):
                 device = state()["devices"][0]["id"]
                 profile = act("profile",password=password,kind="json",device=device,node=node["id"])
                 self.assertEqual(profile["endpoint"],"https://node.shop.test/content")
-                sync("claim",key,403,device=device+1,token=profile["token"])
+                act("device",name="Tablet")
+                tablet=state()["devices"][0]["id"]
+                act("profile",password=password,kind="json",device=tablet,node=node["id"])
+                sync("claim",key,403,device=tablet,token=profile["token"])
+                self.assertNotIn("profile_digest",state()["devices"][0])
                 batch = sync("claim",key,device=device,token=profile["token"])["batch"]
                 for _ in range(2):
                     sync("complete",key,batch=batch)
                 self.assertEqual(len(state()["usage"]),1)
+                act("remove",id=tablet)
+                act("credential",password=password)
+                sync("claim",key,403,device=device,token=profile["token"])
                 act("requestRefund",id=oid,note="integration")
                 manage("refund",id=oid,note="integration")
                 self.assertEqual(state()["wallet"][0]["balance"],500)
                 sync("claim",key,403,device=device,token=profile["token"])
                 manage("revoke",id=node["id"])
                 sync("node",key,403,port=443)
+                replacement=manage("renewNode",id=node["id"])["secret"]
+                new_key=sync("enroll",replacement)["token"]
+                sync("enroll",replacement,403)
+                sync("node",key,403,port=443)
+                sync("node",new_key,port=443,running=True)
+                self.assertEqual(len(state()["usage"]),1)
                 act("logout")
                 self.assertNotIn("me",state())
             print(

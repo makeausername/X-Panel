@@ -37,6 +37,9 @@ var operationsSchema string
 //go:embed migrations/004_local.sql
 var localSchema string
 
+//go:embed migrations/007_device_keys.sql
+var deviceSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 

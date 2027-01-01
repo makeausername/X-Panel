@@ -16,6 +16,23 @@ function otp(secret) {
     (mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000,
   ).padStart(6, "0");
 }
+test("invitation, password purpose and refresh", async ({ page }) => {
+  await page.goto("/register?ref=42&lang=en-US");
+  await expect(page.locator("[name=uidOpt]")).toHaveValue("42");
+  await expect(page.locator("[name=password]")).toHaveAttribute(
+    "autocomplete",
+    "new-password",
+  );
+  await page.locator(".between button").first().click();
+  await expect(page).toHaveURL(/\/login\?ref=42/);
+  await page.reload();
+  await expect(page.locator("[name=password]")).toHaveAttribute(
+    "autocomplete",
+    "current-password",
+  );
+  await page.locator(".between button").first().click();
+  await expect(page.locator("[name=uidOpt]")).toHaveValue("42");
+});
 for (const scope of ["user", "admin"]) {
   test(scope + " bilingual routes + layout", async ({ page }) => {
     const errors = [];
@@ -58,6 +75,57 @@ for (const scope of ["user", "admin"]) {
       await expect(page.locator("nav")).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
+    await page.setViewportSize({ width: 375, height: 812 });
+    const toggle = page.locator("button.toggle");
+    await toggle.click();
+    await expect(page.locator("aside input")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("aside :focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    if (admin) {
+      await page.locator("nav button").nth(18).click();
+      await page.locator("nav button").nth(19).click();
+      await page.locator(".studio-pick.enterprise").click();
+      await page.locator(".studio-pick.minimal").click();
+      page.once("dialog", (d) => d.dismiss());
+      await page.goBack();
+      await expect(page.locator(".studio-pick.minimal")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      page.once("dialog", (d) => d.accept());
+      await page.goBack();
+      await expect(page.locator(".studio")).toHaveCount(0);
+    }
+    if (!admin) {
+      await page.route("**/api/user/state", async (route) => {
+        const response = await route.fetch(),
+          json = await response.json();
+        json.events = [
+          {
+            kind: "redeem",
+            message: "10000 CNY",
+            id: 1,
+            created: new Date().toISOString(),
+          },
+          {
+            kind: "credit",
+            message: "-2500 USD",
+            id: 2,
+            created: new Date().toISOString(),
+          },
+        ];
+        await route.fulfill({ response, json });
+      });
+      await page.reload();
+      await page.locator("nav button").nth(7).click();
+      await expect(page.locator(".canvas")).toContainText("100.00");
+      await expect(page.locator(".canvas")).toContainText("25.00");
+      await expect(page.locator(".canvas")).not.toContainText("10000 CNY");
+      await page.unroute("**/api/user/state");
+    }
     const size = await page.locator("nav button").count();
     expect(size).toBeGreaterThanOrEqual(admin ? 24 : 12);
     for (const language of ["zh-CN", "en-US"]) {
@@ -74,6 +142,12 @@ for (const scope of ["user", "admin"]) {
           await tab.click();
           await expect(page.locator(".top h1")).toHaveText(title);
           await expect(page.locator(".canvas")).toBeVisible();
+          if (!admin && width === 360 && i === 4) {
+            const issue = page.locator("table button").first();
+            await expect(issue).toBeVisible();
+            const rect = await issue.boundingBox();
+            expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          }
           const overflow = await page.evaluate(
             () => document.documentElement.scrollWidth - window.innerWidth,
           );
@@ -116,6 +190,14 @@ for (const scope of ["user", "admin"]) {
         .filter({ hasText: "Subscriptions" })
         .click();
       await expect(page.locator(".canvas .panel").first()).toBeVisible();
+      await page
+        .getByRole("button", { name: "Create profile" })
+        .first()
+        .click();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Create profile" }).first(),
+      ).toBeFocused();
       await page
         .getByRole("button", { name: "Create profile" })
         .first()

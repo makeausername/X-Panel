@@ -29,7 +29,9 @@ import {
   money,
   dataSize,
   bilingual,
+  eventText,
   fmtID,
+  lang,
 } from "../shared/ui";
 import { Account, Tickets, Orders, Ledger } from "../shared/pages";
 import type { PageProps, Service } from "../shared/model";
@@ -265,7 +267,7 @@ function Portal(props: PageProps) {
                 </a>
               </Button>
             ) : (
-              <p>{t("noLink")}</p>
+              <p>{t(s.integration ? "testGuide" : "noLink")}</p>
             )}
           </Panel>
           <Panel title="step3">
@@ -299,7 +301,7 @@ function Portal(props: PageProps) {
             <div className="line" key={v.id}>
               <span>
                 {v.id > me.read_until && <span className="unread" />}
-                {t(v.kind)} · {v.message}
+                {eventText(v.kind, v.message)}
               </span>
               <small>{date(v.created)}</small>
             </div>
@@ -322,7 +324,11 @@ function Portal(props: PageProps) {
             <Button
               onClick={() =>
                 navigator.clipboard.writeText(
-                  location.origin + "/?ref=" + me.id,
+                  location.origin +
+                    "/register?ref=" +
+                    me.id +
+                    "&lang=" +
+                    lang(),
                 )
               }
             >
@@ -368,9 +374,11 @@ function Portal(props: PageProps) {
               ))}
             <h3>{t("helpful")}</h3>
             <p>{t("checkService")}</p>
-            <p>{guide || t("noLink")}</p>
+            {guide && <p>{guide}</p>}
             <small>
-              {t("contact")} · {brand.contact}
+              {brand.contact && !brand.contact.endsWith(".invalid")
+                ? t("contact") + " · " + brand.contact
+                : t("ticketSupport")}
             </small>
           </Panel>
           <Button

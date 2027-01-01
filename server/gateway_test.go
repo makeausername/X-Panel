@@ -31,6 +31,8 @@ func TestGatewayBoundaries(t *testing.T) {
 		{"site.test", "/dashboard?lang=en-US", "https", "GET", 302, "https://portal.test/dashboard?lang=en-US"},
 		{"site.test", "/admin", "https", "GET", 302, "https://admin.test/admin"},
 		{"portal.test", "/", "https", "GET", 302, "/dashboard"},
+		{"portal.test", "/?ref=22", "https", "GET", 302, "/register?ref=22"},
+		{"portal.test", "/?ref=-1", "https", "GET", 302, "/dashboard"},
 		{"admin.test", "/", "https", "GET", 302, "/admin"},
 		{"admin.test", "/pricing", "https", "GET", 302, "https://site.test/pricing"},
 		{"portal.test", "/api/admin/state", "https", "GET", 403, ""},

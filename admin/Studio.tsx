@@ -197,11 +197,16 @@ export function Studio({ ask, s }: PageProps) {
         event.stopPropagation();
       }
     };
+    const onHistory = (event: Event) => {
+      if (!window.confirm(t("designLeave"))) event.preventDefault();
+    };
     if (dirty) {
+      window.addEventListener("xp:leave", onHistory);
       window.addEventListener("beforeunload", guard);
       document.addEventListener("click", leaving, true);
     }
     return () => {
+      window.removeEventListener("xp:leave", onHistory);
       window.removeEventListener("beforeunload", guard);
       document.removeEventListener("click", leaving, true);
     };
@@ -833,7 +838,11 @@ export function Studio({ ask, s }: PageProps) {
         >
           <Redo2 />
         </Button>
-        <a href="/" target="_blank" rel="noreferrer">
+        <a
+          href={(s.siteURL ?? "/") + "?lang=" + document.documentElement.lang}
+          target="_blank"
+          rel="noreferrer"
+        >
           {t("viewSite")}
           <ExternalLink />
         </a>

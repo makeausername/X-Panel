@@ -41,5 +41,8 @@
   "menu": "Menu",
   "hidden": "This page is unavailable.",
   "privacy": "Privacy",
-  "overview": "View all plans"
+  "overview": "View all plans",
+  "integration": "Integration test · Test balance only",
+  "edgeProbe": "Based on node heartbeats, configuration sync and external HTTPS checks within 45 seconds. Your connection may vary.",
+  "emptyHelp": "No guides have been published. Check the FAQ below or open a ticket."
 }

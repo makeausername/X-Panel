@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent, type ComponentType } from "react";
+import {
+  useRef,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ComponentType,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -121,7 +127,10 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
             location.pathname === "/register" &&
             s.settings[0].registration
           ? "register"
-          : "login",
+          : !isAdmin &&
+              new URLSearchParams(location.search).get("mode") === "reset"
+            ? "reset"
+            : "login",
     ),
     [secret, setSecret] = useState(""),
     [error, setError] = useState(""),
@@ -156,6 +165,11 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
       "number",
     ]);
   function switchTo(m: string) {
+    const url = new URL(location.href);
+    url.pathname = m === "register" ? "/register" : "/login";
+    if (m === "reset") url.searchParams.set("mode", "reset");
+    else url.searchParams.delete("mode");
+    history.replaceState(null, "", url);
     change(m);
     setError("");
     setMsg("");
@@ -275,7 +289,12 @@ function Welcome({ s, reload }: { s: State; reload: () => void }) {
               )}
             </>
           )}
-          <a className="other" href={isAdmin ? "/dashboard" : "/"}>
+          <a
+            className="other"
+            href={
+              (isAdmin ? "/dashboard" : (s.siteURL ?? "/")) + "?lang=" + lang()
+            }
+          >
             {t(isAdmin ? "portalEntry" : "viewSite")} <ChevronRight />
           </a>
         </div>
@@ -314,10 +333,59 @@ export function mount(
       window.scrollTo(0, 0);
     };
     useEffect(() => {
-      const f = () => setPage(location.hash.slice(1));
+      const f = () => {
+        if (location.hash.slice(1) === page) return;
+        const event = new Event("xp:leave", { cancelable: true });
+        if (!window.dispatchEvent(event)) {
+          history.pushState(null, "", "#" + page);
+          return;
+        }
+        setPage(location.hash.slice(1));
+        setOpen(false);
+      };
       window.addEventListener("hashchange", f);
       return () => window.removeEventListener("hashchange", f);
-    }, []);
+    }, [page]);
+    const drawer = useRef<HTMLElement>(null),
+      toggle = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+      if (!open) return;
+      const panel = drawer.current;
+      if (!panel) return;
+      const screen = window.matchMedia("(max-width: 900px)");
+      const close = () => setOpen(false);
+      screen.addEventListener("change", close);
+      panel.querySelector<HTMLInputElement>("input")?.focus();
+      const trap = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          close();
+          return;
+        }
+        if (e.key !== "Tab") return;
+        const elements = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            "a[href], button:not(:disabled),input",
+          ),
+        ).filter((x) => x.offsetWidth);
+        const first = elements[0],
+          last = elements.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        }
+        if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      };
+      document.addEventListener("keydown", trap);
+      return () => {
+        screen.removeEventListener("change", close);
+        document.removeEventListener("keydown", trap);
+        toggle.current?.focus();
+      };
+    }, [open]);
     useEffect(() => {
       document.documentElement.dataset.theme = dark ? "dark" : "light";
       localStorage.setItem("xp-dark", dark ? "1" : "0");
@@ -455,12 +523,25 @@ export function mount(
         {open && (
           <button
             className="scrim"
+            tabIndex={-1}
             aria-label={t("close")}
             onClick={() => setOpen(false)}
           />
         )}
-        <aside className={open ? "opened" : ""}>
-          <a href="/" aria-label={t("viewSite")}>
+        <aside ref={drawer} id="navigation" className={open ? "opened" : ""}>
+          {open && (
+            <Button
+              variant="ghost"
+              aria-label={t("close")}
+              onClick={() => setOpen(false)}
+            >
+              <X />
+            </Button>
+          )}
+          <a
+            href={(s.siteURL ?? "/") + "?lang=" + lang()}
+            aria-label={t("viewSite")}
+          >
             <Brand name={brand!.name} icon={brand!.branding.icon} />
           </a>
           <input
@@ -560,9 +641,12 @@ export function mount(
             </Button>
           </div>
         </aside>
-        <main className="content">
+        <main className="content" inert={open}>
           <div className="top">
             <Button
+              ref={toggle}
+              aria-expanded={open}
+              aria-controls="navigation"
               className="toggle"
               variant="ghost"
               aria-label={t("menu")}

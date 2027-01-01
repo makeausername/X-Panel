@@ -228,7 +228,7 @@ func (r *request) editSite() M {
 }
 
 func (r *request) siteData(d design, studio bool) M {
-	out := M{"design": d, "base": r.list("select name,case when $1 then notice else '' end as notice,case when $1 then notice_en else '' end as notice_en,policy,policy_en,registration,payments,branding->>'icon' as icon from settings", studio || !slices.Contains(d.Hidden, "notice"))}
+	out := M{"integration": r.edge != "", "design": d, "base": r.list("select name,case when $1 then notice else '' end as notice,case when $1 then notice_en else '' end as notice_en,policy,policy_en,registration,payments,branding->>'icon' as icon from settings", studio || !slices.Contains(d.Hidden, "notice"))}
 	if studio || !slices.Contains(d.Hidden, "plans") {
 		out["plans"] = r.list(`select p.id,p.name,p.en,p.currency,p.price,p.months,p.quota,p.speed,p.devices,p.revision,p.category,p.category_en,p.trial,p.per_user,
  (p.stock>0 and p.stock<=(select count(*) from orders o where o.plan=p.id and o.status in ('pending','paid','processing'))) sold
@@ -244,7 +244,7 @@ func (r *request) siteData(d design, studio bool) M {
 		out["regions"] = r.list("select distinct region from nodes where region<>'' and enrolled and not revoked and not maintenance and (retired_at is null or retired_at>now()) and group_name in(select group_name from plans where active and not addon and segment='') order by region limit 80")
 	}
 	if studio || !slices.Contains(d.Hidden, "status") {
-		out["health"] = r.list(`select case when count(*)=0 then 'unknown' when bool_or(not running or (heartbeat<now()-interval '45 seconds') or (checked>now()-interval '45 seconds' and not reachable)) then 'degraded' when bool_and(coalesce(heartbeat>now()-interval '45 seconds' and checked>now()-interval '45 seconds' and reachable,false)) then 'normal' else 'unknown' end as state from nodes where enrolled and not maintenance and not revoked and (retired_at is null or retired_at>now())`)
+		out["health"] = r.list(`select case when count(*)=0 then 'unknown' when bool_or(not running or applied<>revision or (heartbeat<now()-interval '45 seconds') or (checked>now()-interval '45 seconds' and not reachable)) then 'degraded' when bool_and(coalesce(heartbeat>now()-interval '45 seconds' and checked>now()-interval '45 seconds' and reachable,false)) then 'normal' else 'unknown' end as state from nodes where enrolled and not maintenance and not revoked and (retired_at is null or retired_at>now())`)
 	}
 	return out
 }

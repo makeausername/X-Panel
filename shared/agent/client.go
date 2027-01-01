@@ -31,6 +31,7 @@ type User struct {
 	UID, Remaining, Devices, Speed int64
 	Ends                           time.Time
 	Credential                     *string
+	DeviceKeys                     map[int64]string `json:"deviceKeys,omitempty"`
 }
 type Config struct {
 	Delta       bool

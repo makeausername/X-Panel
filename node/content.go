@@ -69,7 +69,11 @@ func serveContent(w http.ResponseWriter, r *http.Request, dir, key string, s *sn
 	digest := sha256.Sum256([]byte(token))
 	found := false
 	for _, u := range s.Users {
-		if u.Credential != nil && u.Remaining > 0 && u.Ends.After(time.Now()) && subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(*u.Credential)) == 1 {
+		key := u.DeviceKeys[device]
+		if key == "" && u.Credential != nil {
+			key = *u.Credential
+		}
+		if u.Remaining > 0 && u.Ends.After(time.Now()) && subtle.ConstantTimeCompare([]byte(hex.EncodeToString(digest[:])), []byte(key)) == 1 {
 			found = true
 			break
 		}

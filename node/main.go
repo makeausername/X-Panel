@@ -88,13 +88,21 @@ func main() {
 	}
 	bind := "127.0.0.1:"
 	enroll := os.Getenv("XP_ENROLL")
+	enrollmentFile := filepath.Join(dir, "enroll")
 	if os.Getenv("XP_LINK") == "https" {
 		if key != "" || enroll != "" || !agent.Remote(os.Getenv("XP_ORIGIN")) || !agent.Remote(os.Getenv("XP_PORTAL_URL")) || os.Getenv("XP_PORT") != "4281" {
 			log.Fatal("Invalid network configuration / 网络配置无效")
 		}
 		bind = "0.0.0.0:"
-		if _, err := os.Stat(filepath.Join(dir, "identity")); os.IsNotExist(err) {
-			raw, err := os.ReadFile(filepath.Join(dir, "enroll"))
+		// Only an explicit reenroll operation may replace an existing identity.
+		_, replaceErr := os.Stat(filepath.Join(dir, "replace"))
+		if replaceErr == nil {
+			enrollmentFile = filepath.Join(dir, "replace")
+		} else if !os.IsNotExist(replaceErr) {
+			log.Fatal(replaceErr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "identity")); os.IsNotExist(err) || replaceErr == nil {
+			raw, err := os.ReadFile(enrollmentFile)
 			if err != nil {
 				log.Fatal("Missing enrollment / 缺少注册码")
 			}
@@ -117,7 +125,7 @@ func main() {
 		}
 		key = cfg.Token
 		if os.Getenv("XP_LINK") == "https" {
-			if err = os.Remove(filepath.Join(dir, "enroll")); err != nil {
+			if err = os.Remove(enrollmentFile); err != nil {
 				log.Fatal("Enrollment cleanup failed / 注册码清理失败")
 			}
 		}

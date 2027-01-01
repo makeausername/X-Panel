@@ -43,8 +43,29 @@ export const money = (v: number, c: string) =>
   new Intl.NumberFormat(lang(), { style: "currency", currency: c }).format(
     v / 100,
   );
-export const dataSize = (n: number) =>
-  n < 1024 ? n + " MiB" : +(n / 1024).toFixed(2) + " GiB";
+export const dataSize = (n: number) => {
+  const gib = +(n / 1024).toFixed(2);
+  return n < 1024 || (Number.isInteger(gib) && gib * 1024 !== n)
+    ? +n.toFixed(2) + " MiB"
+    : gib + " GiB";
+};
+export function eventText(kind: string, message: string) {
+  const amount = /^(-?\d+) (CNY|USD)$/.exec(message);
+  if (amount && ["credit", "topup", "checkin", "redeem"].includes(kind))
+    return t(kind) + " · " + money(Number(amount[1]), amount[2]);
+  if (
+    /^\d+$/.test(message) &&
+    ["paid", "refunded", "processing", "reply"].includes(kind)
+  )
+    return (
+      t(kind) +
+      " · " +
+      t(kind === "reply" ? "tickets" : "order") +
+      " " +
+      fmtID(Number(message))
+    );
+  return message ? t(kind) + " · " + message : t(kind);
+}
 let tz = "UTC";
 export const zone = (z: string) => {
   tz = z;
@@ -189,12 +210,19 @@ export function Table({
   rows: ReactNode[][];
 }) {
   return rows.length ? (
-    <div className="tableWrap">
+    <div
+      className="tableWrap"
+      tabIndex={0}
+      role="region"
+      aria-label={heads.map(t).join(", ")}
+    >
       <table>
         <thead>
           <tr>
             {heads.map((h) => (
-              <th key={h}>{t(h)}</th>
+              <th scope="col" key={h}>
+                {t(h)}
+              </th>
             ))}
           </tr>
         </thead>
@@ -202,7 +230,9 @@ export function Table({
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td key={j} data-label={t(heads[j])}>
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
@@ -252,7 +282,17 @@ export function Fields({ fields }: { fields: Field[] }) {
               name={name}
               type={type}
               defaultValue={String(v)}
-              autoComplete={type === "password" ? "current-password" : "off"}
+              autoComplete={
+                type === "password"
+                  ? label === "newPass" || name === "newPassword"
+                    ? "new-password"
+                    : "current-password"
+                  : type === "email"
+                    ? "email"
+                    : ["factor", "code"].includes(label)
+                      ? "one-time-code"
+                      : "off"
+              }
               required={
                 ![
                   "coupon",
@@ -316,6 +356,7 @@ export function Modal({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [result, setResult] = useState<Result>();
+  const [opener] = useState(() => document.activeElement);
   const fields = cmd.fields ?? [];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -351,7 +392,15 @@ export function Modal({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <Dialog.Content className="modal">
+        <Dialog.Content
+          className="modal"
+          onCloseAutoFocus={(e) => {
+            if (opener instanceof HTMLElement && opener.isConnected) {
+              e.preventDefault();
+              opener.focus();
+            }
+          }}
+        >
           <Dialog.Title>{t(cmd.title)}</Dialog.Title>
           <Dialog.Close asChild>
             <Button className="x" variant="ghost" aria-label={t("close")}>

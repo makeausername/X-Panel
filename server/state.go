@@ -14,6 +14,9 @@ func (r *request) snapshot() M {
 		"settings": r.list("select notice_version,branding,bonus,reward,signup_invite,policy,policy_en,name,color,timezone,contact,notice,notice_en,guide,guide_en,link,registration,payments from settings"),
 		"plans":    r.list("select * from plans where active and (segment='' or segment=(select segment from accounts where id=$1)) order by rank,price,id limit 200", uid),
 		"time":     time.Now().UTC()}
+	if r.gateway != nil {
+		d["siteURL"] = "https://" + r.gateway.site + "/"
+	}
 	if uid == 0 {
 		return d
 	}
@@ -59,6 +62,7 @@ func (r *request) snapshot() M {
 	}
 	if r.can("finance audit") {
 		d["payments"] = r.list("select * from transactions order by created desc limit 200")
+		d["walletSales"] = r.list("select currency,-sum(amount) total from ledger where kind in ('balance','return') group by currency")
 		d["revenue"] = r.list("select currency,sum(amount) total from ledger where kind in ('payment','refund','extra','reverse') group by currency")
 		d["daily"] = r.list("select date(created at time zone (select timezone from settings)) AS day,currency,sum(amount) total from ledger where kind in ('payment','refund','extra','reverse') group by 1,2 order by 1 desc limit 62")
 	}

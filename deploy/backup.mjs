@@ -145,6 +145,7 @@ async function verify() {
       "004_local",
       "005_metering",
       "006_storefront",
+      "007_device_keys",
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
