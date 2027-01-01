@@ -392,6 +392,10 @@ export function Network(props: PageProps) {
               {[
                 ["version", n.build || "—"],
                 [
+                  "clientProfiles",
+                  t(n.build === "0.5.0" ? "streamReady" : "streamLegacy"),
+                ],
+                [
                   "probeSource",
                   n.observed
                     ? t(

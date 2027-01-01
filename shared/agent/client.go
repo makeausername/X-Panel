@@ -37,6 +37,7 @@ type User struct {
 	DeviceKeys                     map[int64]string `json:"deviceKeys,omitempty"`
 }
 type Config struct {
+	Scope       int64 `json:",omitempty"`
 	Bytes       int64 `json:",omitempty"`
 	Delta       bool
 	Removed     []int64

@@ -46,6 +46,9 @@ var commerceSchema string
 //go:embed migrations/009_bytes.sql
 var byteSchema string
 
+//go:embed migrations/010_streams.sql
+var streamSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -230,6 +233,10 @@ func (a *app) handle(c *gin.Context) {
 	if r.area == "" {
 		if !write && c.Request.URL.Path == "/api/user/subscription" {
 			data = r.subscription()
+			if data == nil {
+				check(tx.Commit())
+				return
+			}
 		} else if !write {
 			r.publicPage()
 			return

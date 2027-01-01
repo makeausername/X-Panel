@@ -380,7 +380,7 @@ export interface State {
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
   url?: string;
-  nodes?: { id: number; name: string; endpoint: string }[];
+  nodes?: { id: number; name: string; endpoint: string; stream?: boolean }[];
   endpoint?: string;
   token?: string;
   device?: number;

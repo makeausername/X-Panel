@@ -12,8 +12,8 @@ func (r *request) syncAgent(kind string) M {
 	allowed(ok && len(token) >= 32)
 	f := r.in
 	switch kind {
-	case "claim":
-		return r.claim(token)
+	case "claim", "stream":
+		return r.claim(token, kind == "stream")
 	case "complete":
 		return r.finishTransfer(token)
 	case "probe":

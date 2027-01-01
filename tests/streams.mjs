@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { createConnection } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+
+const message = Buffer.from(
+  "GET /health HTTP/1.1\r\nHost: 127.0.0.1:4285\r\nConnection: close\r\n\r\n",
+);
+function checkHealth(buf) {
+  assert.ok(
+    buf.toString().includes("200 OK") &&
+      buf.toString().includes('"database":"ok"'),
+    "health via client failed",
+  );
+}
+
+async function direct(id, host = "xp.test") {
+  const head = Buffer.concat([
+    Buffer.from([0]),
+    id,
+    Buffer.from([0, 1, 0, 80, 2, host.length]),
+    Buffer.from(host),
+  ]);
+  const ws = new WebSocket("ws://127.0.0.1:4286/connect");
+  ws.binaryType = "arraybuffer";
+  return new Promise((ok, fail) => {
+    const parts = [];
+    const timer = setTimeout(() => {
+      ws.close();
+      fail(Error("stream timeout"));
+    }, 12000);
+    ws.onmessage = (e) => parts.push(Buffer.from(e.data));
+    ws.onerror = () => {
+      clearTimeout(timer);
+      fail(Error("websocket error"));
+    };
+    ws.onopen = () => ws.send(Buffer.concat([head, message]));
+    ws.onclose = () => {
+      clearTimeout(timer);
+      ok(Buffer.concat(parts));
+    };
+  });
+}
+
+async function proxy(port) {
+  const socket = createConnection(port, "127.0.0.1");
+  socket.setTimeout(8000, () => socket.destroy(new Error("client timeout")));
+  await once(socket, "connect");
+  const chunks = [];
+  socket.on("data", (d) => chunks.push(d));
+  const done = once(socket, "end");
+  socket.write("CONNECT xp.test:80 HTTP/1.1\r\nHost: xp.test:80\r\n\r\n");
+  let start;
+  for (let i = 0; i < 100; i++) {
+    const b = Buffer.concat(chunks);
+    start = b.indexOf("\r\n\r\n");
+    if (start !== -1) break;
+    await wait(40);
+  }
+  assert.ok(
+    start !== -1 && Buffer.concat(chunks).toString().includes("200"),
+    "proxy handshake",
+  );
+  socket.write(message);
+  await done;
+  socket.destroy();
+  return Buffer.concat(chunks).subarray(start + 4);
+}
+
+// Optional verified vendor executables. Never check binaries or device files in.
+async function runCore(exe, kind, text) {
+  const home = mkdtempSync(resolve(".local/verify/stream-"));
+  let p;
+  try {
+    const file = join(home, kind === "mihomo" ? "config.yaml" : "config.json");
+    writeFileSync(file, text, { mode: 0o600, flag: "wx" });
+    const cmd = kind === "mihomo" ? ["-d", home, "-f", file] : ["-c", file];
+    const opts = { cwd: home, windowsHide: true, stdio: "ignore" };
+    const tested = spawnSync(
+      exe,
+      [kind === "mihomo" ? "-t" : "check", ...cmd],
+      { ...opts, timeout: 18000 },
+    );
+    assert.equal(tested.status, 0, kind + " profile validation");
+    p = spawn(exe, kind === "mihomo" ? cmd : ["run", ...cmd], opts);
+    for (let i = 0; i < 35; i++) {
+      await wait(300);
+      assert.equal(p.exitCode, null, kind + " startup");
+      try {
+        const b = await proxy(2080);
+        checkHealth(b);
+        console.log("PASS", kind, "config, TCP and HTTP response");
+        return b.length;
+      } catch (e) {
+        if (e.code !== "ECONNREFUSED") throw e;
+      }
+    }
+    throw Error(kind + " startup timeout");
+  } finally {
+    if (p && p.exitCode === null) {
+      const done = once(p, "exit");
+      p.kill();
+      await done;
+    }
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+export async function verifyStreams({ feed, user, eventually, device }) {
+  const read = async (format, status = 200) => {
+    const res = await fetch(feed.url + "?format=" + format, {
+      headers: { Authorization: "Bearer " + feed.secret },
+    });
+    assert.equal(res.status, status, "format " + format);
+    assert.ok(res.headers.get("cache-control").includes("no-store"));
+    return res.text();
+  };
+  await read("invalid", 403);
+  const sing = await read("sing-box"),
+    yaml = await read("mihomo"),
+    links = await read("vless");
+  const config = JSON.parse(sing),
+    v = config.outbounds.find((x) => x.type === "vless");
+  assert.ok(
+    v?.uuid &&
+      yaml.includes(v.uuid) &&
+      links.includes(v.uuid) &&
+      !links.includes(feed.secret),
+  );
+  assert.equal(v.transport.path, "/connect");
+  assert.equal(v.server_port, 4286);
+  const id = Buffer.from(v.uuid.replaceAll("-", ""), "hex");
+  assert.equal(id.length, 16);
+  assert.equal((await direct(Buffer.alloc(16))).length, 0);
+  assert.equal((await direct(id, "other.test")).length, 0);
+  const raw = await direct(id);
+  assert.ok(raw.length > 2 && raw[0] === 0 && raw[1] === 0);
+  checkHealth(raw.subarray(2));
+  let bytes = raw.length - 2 + message.length;
+  for (const [exe, kind, text] of [
+    [process.env.XP_MIHOMO, "mihomo", yaml],
+    [process.env.XP_SINGBOX, "sing-box", sing],
+  ]) {
+    if (exe) bytes += message.length + (await runCore(exe, kind, text));
+  }
+  const usage = async () =>
+    (await user()).usage.filter(
+      (x) => x.source === "clientTraffic" && x.device === device,
+    );
+  await eventually(
+    async () => (await usage()).reduce((n, x) => n + x.raw_bytes, 0) === bytes,
+  );
+  assert.ok((await usage()).some((x) => x.direction === "upload"));
+  assert.ok((await usage()).some((x) => x.direction === "download"));
+  console.log(
+    "PASS VLESS transport, destination policy, credential checks and exact directional billing",
+  );
+  // Race requests against the remaining allowance, then settle only real writes.
+  const agent = readFileSync(".local/verify/agent.txt", "utf8").trim();
+  async function sync(kind, body) {
+    const r = await fetch("http://127.0.0.1:4285/sync/v1/" + kind, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + agent,
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, ...(await r.json()) };
+  }
+  const before = await user();
+  const rate = before.usage[0].rate;
+  const free = Math.round(
+    ((before.services[0].quota - before.services[0].billed) * 104857600) / rate,
+  );
+  const claims = await Promise.all(
+    Array.from({ length: 12 }, () =>
+      sync("stream", {
+        token: id.toString("hex"),
+        direction: "upload",
+        bytes: 1048576,
+      }),
+    ),
+  );
+  assert.ok(claims.every((x) => x.status === 200 || x.status === 409));
+  assert.equal(
+    claims.reduce((n, x) => n + (x.bytes ?? 0), 0),
+    free,
+  );
+  for (const claim of claims.filter((x) => x.status === 200)) {
+    const zero = { batch: claim.batch, bytes: 0 };
+    assert.equal((await sync("complete", zero)).status, 200);
+    assert.equal((await sync("complete", zero)).status, 200);
+    assert.equal((await sync("complete", { ...zero, bytes: 1 })).status, 409);
+  }
+  assert.equal((await user()).services[0].billed, before.services[0].billed);
+  console.log(
+    "PASS concurrent allowance reservation, cancelled writes and changed receipt rejection",
+  );
+  return async () => {
+    assert.equal((await direct(id)).length, 0);
+    await read("mihomo", 403);
+  };
+}

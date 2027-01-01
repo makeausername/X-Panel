@@ -167,6 +167,41 @@ export function Subscriptions(props: PageProps) {
       pending(false);
     }
   }
+  async function downloadClient(kind: "mihomo" | "sing-box" | "vless") {
+    if (!profile?.secret || busy) return;
+    pending(true);
+    show("");
+    try {
+      const response = await fetch("/api/user/subscription?format=" + kind, {
+        credentials: "omit",
+        redirect: "error",
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + profile.secret },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (
+        !response.ok ||
+        !response.headers
+          .get("content-type")
+          ?.includes("application/octet-stream")
+      )
+        throw Error();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await response.blob());
+      a.download =
+        "xpanel-" +
+        kind +
+        "." +
+        { mihomo: "yaml", "sing-box": "json", vless: "txt" }[kind];
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      show("clientSaved");
+    } catch {
+      show("feedError");
+    } finally {
+      pending(false);
+    }
+  }
   async function refresh() {
     if (!profile?.url || !profile.secret || busy) return;
     pending(true);
@@ -386,6 +421,27 @@ export function Subscriptions(props: PageProps) {
                   {t("refreshFeed")}
                 </Button>
               </div>
+              {profile.nodes?.some((n) => n.stream) ? (
+                <>
+                  <h3>{t("clientProfiles")}</h3>
+                  <p>{t("clientTarget")}</p>
+                  <div className="actions">
+                    {(["mihomo", "sing-box", "vless"] as const).map((kind) => (
+                      <Button
+                        key={kind}
+                        disabled={busy}
+                        variant="outline"
+                        onClick={() => downloadClient(kind)}
+                      >
+                        {t(kind)}
+                      </Button>
+                    ))}
+                  </div>
+                  <p>{t("clientPrivate")}</p>
+                </>
+              ) : (
+                <p>{t("clientPending")}</p>
+              )}
               <Secret value={profile.url} />
               <p>{t("refreshKey")}</p>
             </>

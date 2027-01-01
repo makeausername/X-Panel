@@ -32,7 +32,7 @@ func (r *request) issueFeed() M {
 	u, device := r.me.ID, r.in.Device
 	require(r.count("select count(*) from (select id from accounts where id=$1 and not suspended for update) a", u) == 1, 403, "forbidden")
 	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-	require(r.exec("update devices set feed_digest=$1,profile_digest=$2,issued=now() where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u) == 1, 403, "forbidden")
+	require(r.exec("update devices set feed_digest=$1,profile_digest=$2,issued=now(),stream_digest=$5 where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u, hash(streamKey(secret))) == 1, 403, "forbidden")
 	// If the service isn't deliverable, the transaction restores the old key.
 	data := r.readFeed(secret)
 	base := r.origin
@@ -46,34 +46,43 @@ func (r *request) issueFeed() M {
 
 func (r *request) subscription() M {
 	secret, ok := strings.CutPrefix(r.c.GetHeader("Authorization"), "Bearer ")
-	allowed(ok && len(secret) == 64 && r.c.Request.URL.RawQuery == "")
+	allowed(ok && len(secret) == 64)
+	format := r.c.Query("format")
+	raw := r.c.Request.URL.RawQuery
+	allowed(raw == "" || (raw == "format="+format && (format == "mihomo" || format == "sing-box" || format == "vless")))
 	r.c.Header("X-Robots-Tag", "noindex, nofollow")
 	r.c.Header("Vary", "Authorization")
-	return r.readFeed(secret)
+	data := r.readFeed(secret)
+	if format != "" {
+		r.exportClient(data, format, secret)
+		return nil
+	}
+	return data
 }
 
 func (r *request) readFeed(secret string) M {
 	var uid, device, quota, units, speed int64
+	var stream bool
 	var group string
 	var end, until, start time.Time
-	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start
+	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start,d.stream_digest is not null
  from devices d join measured_service s using(uid) join accounts a on a.id=d.uid
  where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and s.units<s.quota*100
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
-		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &quota, &units, &speed, &end, &until, &start) == nil)
-	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency from nodes n
+		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &quota, &units, &speed, &end, &until, &start, &stream) == nil)
+	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build from nodes n
  where n.group_name=$1 and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3 and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units)
 	check(err)
 	defer rows.Close()
 	var nodes []M
 	for rows.Next() {
 		var id, rate int64
-		var name, region, carrier string
+		var name, region, carrier, build string
 		var port int
 		var latency *int
-		check(rows.Scan(&id, &name, &port, &rate, &region, &carrier, &latency))
-		nodes = append(nodes, M{"id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency})
+		check(rows.Scan(&id, &name, &port, &rate, &region, &carrier, &latency, &build))
+		nodes = append(nodes, M{"id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency, "stream": stream && build == "0.5.0"})
 	}
 	check(rows.Err())
 	require(len(nodes) > 0, 409, "offline")

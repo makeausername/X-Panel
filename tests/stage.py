@@ -285,7 +285,7 @@ class Lifecycle(unittest.TestCase):
                 key = sync("enroll", node["secret"])["token"]
                 sync("enroll", node["secret"], 403)
                 revision = sync("node", key, port=443, running=True)["revision"]
-                sync("node", key, port=443, running=True, revision=revision)
+                sync("node", key, port=443, running=True, revision=revision, build="0.5.0")
                 probe = (home / "integration/probe").read_text()
                 sync("probe", key, 403, port=443)
                 sync("node", probe, 403, port=443)
@@ -331,11 +331,25 @@ class Lifecycle(unittest.TestCase):
                 def read_feed():
                     return json.loads(call(portal, endpoint, bearer=feed["secret"])[0])
                 self.assertEqual({n["name"] for n in read_feed()["nodes"]}, set(hosts))
+                config = json.loads(call(portal, endpoint+"?format=sing-box", bearer=feed["secret"])[0])
+                entries = [entry for entry in config["outbounds"] if entry["type"]=="vless"]
+                self.assertEqual(len(entries), 1)
+                self.assertEqual(entries[0]["server"], hosts[0])
+                self.assertTrue(entries[0]["tls"]["enabled"])
+                credential = entries[0]["uuid"].replace("-", "")
+                reserve = sync("stream",key,token=credential,bytes=400,direction="download")
+                sync("complete",extra_key,403,batch=reserve["batch"],bytes=100)
+                sync("complete",key,409,batch=reserve["batch"],bytes=401)
+                for _ in range(2):
+                    sync("complete",key,batch=reserve["batch"],bytes=100)
+                sync("complete",key,409,batch=reserve["batch"],bytes=99)
+                self.assertEqual(state()["usage"][0]["raw_bytes"],100)
                 sync("probe", probe, reachable=False, name=hosts[1], port=443, latency=5)
                 self.assertEqual([n["name"] for n in read_feed()["nodes"]], hosts[:1])
                 call(portal, endpoint, 403, cookie=session)
                 profile = act("profile",password=password,kind="json",device=device,node=node["id"])
                 call(portal, endpoint, 403, bearer=feed["secret"])
+                sync("stream",key,403,token=credential,bytes=1)
                 self.assertEqual(profile["endpoint"],"https://node.shop.test/content")
                 sync("probe", probe, reachable=False, name=hosts[1], port=443, latency=5)
                 sync("probe", probe, 403, reachable=True, name="unknown.shop.test", port=443)
@@ -347,7 +361,7 @@ class Lifecycle(unittest.TestCase):
                 batch = sync("claim",key,device=device,token=profile["token"])["batch"]
                 for _ in range(2):
                     sync("complete",key,batch=batch)
-                self.assertEqual(len(state()["usage"]),1)
+                self.assertEqual(len(state()["usage"]),2)
                 act("remove",id=tablet)
                 act("credential",password=password)
                 sync("claim",key,403,device=device,token=profile["token"])
@@ -362,7 +376,7 @@ class Lifecycle(unittest.TestCase):
                 sync("enroll",replacement,403)
                 sync("node",key,403,port=443)
                 sync("node",new_key,port=443,running=True)
-                self.assertEqual(len(state()["usage"]),1)
+                self.assertEqual(len(state()["usage"]),2)
                 act("logout")
                 self.assertNotIn("me",state())
             print(

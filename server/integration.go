@@ -79,7 +79,7 @@ func (r *request) requireEdge(group string) {
 }
 
 const integrationGrants = `
-GRANT UPDATE(profile_digest,feed_digest,issued) ON devices TO xp_runtime;
+GRANT UPDATE(profile_digest,feed_digest,issued,stream_digest) ON devices TO xp_runtime;
 GRANT INSERT,UPDATE ON referral_days TO xp_runtime;
 GRANT INSERT ON mailbox,plans,coupons,orders,ledger,periods,devices,credentials,tickets,replies,nodes,usage_batches,reminders,observations,articles,alerts,wallet_ops,gift_cards,refund_cases,transfers,accesses,incidents,outbox,assets TO xp_runtime;
 GRANT UPDATE ON accounts,settings,plans,coupons,orders,periods,credentials,tickets,nodes,articles,alerts,gift_cards,refund_cases,transfers,incidents,tasks,outbox,assets TO xp_runtime;

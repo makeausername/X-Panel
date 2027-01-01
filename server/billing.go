@@ -28,7 +28,7 @@ func (r *request) userCommand() M {
 		r.exec("update accounts set invite_code=$1,legacy_invite=false where id=$2", "i"+random(16), u)
 	case "revokeDevice":
 		r.reauth()
-		require(r.exec("update devices set profile_digest=null,feed_digest=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+		require(r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
 	case "feed":
 		return r.issueFeed()
 	case "profile":
@@ -95,7 +95,7 @@ func (r *request) userCommand() M {
 		r.reauth()
 		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
-		r.exec("update devices set profile_digest=null,feed_digest=null,issued=null where uid=$1", u)
+		r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,issued=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}

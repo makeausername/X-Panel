@@ -156,7 +156,7 @@ func (r *request) adminCommand() M {
 		require(r.count("select count(*) from samples where node=$1", f.ID) < 100, 409, "limit")
 		allowed(r.can("tech"))
 		valid(f.Amount > 0 && f.Amount < 1000000)
-		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join active_service s using(group_name) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.used<s.quota and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
+		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join measured_service s using(group_name) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.units<s.quota*100 and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
 	default:
 		return r.operate()
 	}

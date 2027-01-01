@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { otp } from "./otp.mjs";
+import { verifyStreams } from "./streams.mjs";
 const base = "http://127.0.0.1:4285",
   dir = ".local/verify/";
 const { owner, secret } = JSON.parse(
@@ -227,7 +228,9 @@ try {
   assert.equal(paid.cycle_start, state.services[0].cycle_start);
   await admin("refund", { ...order, note: "wrong order", ...pw }, 409);
   await admin("refund", { ...renewal, note: "return", ...pw });
+  const replay = await verifyStreams({ feed, user, eventually, device });
   await user("revokeDevice", { password, device });
+  await replay();
   await pull(feed.secret, 403);
   assert.notEqual((await post()).status, 200);
   await admin("refund", { ...order, note: "return", ...pw });

@@ -45,6 +45,7 @@ for (const file of [
   "server/migrations/007_device_keys.sql",
   "server/migrations/008_operations.sql",
   "server/migrations/009_bytes.sql",
+  "server/migrations/010_streams.sql",
   "dist/admin/index.html",
   "package-lock.json",
   "go.sum",

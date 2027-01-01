@@ -17,7 +17,7 @@ func (r *request) extendedState(d M, admin bool) {
  and happened >= ((date(now() at time zone s.timezone)-30)::timestamp at time zone s.timezone)
  group by 1,2 order by 1 desc,2 limit 3100`, admin, uid)
 		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
-		d["usage"] = r.list("select node,uid,device,direction,source,raw_bytes,raw_mib,hundredths/100.0 as mib,rate,happened,created from measured_usage where $1 or uid=$2 order by created desc limit 100", admin, uid)
+		d["usage"] = r.list("select node,uid,device,direction,case when batch like 'stream-%' then 'clientTraffic' else source end as source,raw_bytes,raw_mib,hundredths/100.0 as mib,rate,happened,created from measured_usage where $1 or uid=$2 order by created desc limit 100", admin, uid)
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {

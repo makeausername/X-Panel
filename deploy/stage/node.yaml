@@ -13,6 +13,7 @@ services:
     pids_limit: 96
     environment:
       XP_LINK: https
+      XP_STREAM_HOSTS: ${XP_STREAM_HOSTS:-}
       XP_EDGE_HOST: ${XP_EDGE_HOST:?}
       XP_ORIGIN: https://${XP_API:?}
       XP_PORTAL_URL: https://${XP_PORTAL:?}

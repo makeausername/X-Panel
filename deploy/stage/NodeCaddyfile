@@ -7,6 +7,14 @@
 }
 https://{$XP_EDGE_HOST} {
  header -Server
+ @stream {
+  path /connect
+  method GET
+  header Upgrade websocket
+ }
+ handle @stream {
+  reverse_proxy node:4281
+ }
  @content {
   path /content
   method POST OPTIONS
@@ -15,7 +23,15 @@ https://{$XP_EDGE_HOST} {
   path /health
   method GET
  }
- handle @content {
+ handle @stream {
+  path /connect
+  method GET
+  header Upgrade websocket
+ }
+ handle @stream {
+  reverse_proxy node:4281
+ }
+ @content {
   request_body {
    max_size 1048576
   }

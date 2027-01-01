@@ -22,35 +22,58 @@ func (r *request) localPort(offset int) int {
 
 // Every bounded transfer has a separate reservation. A node cannot choose
 // a user or a charge, or report a batch issued to another instance.
-func (r *request) claim(identity string) M {
+func (r *request) claim(identity string, stream bool) M {
 	f := r.in
-	valid(f.Device > 0 && len(f.Token) == 64)
+	if stream {
+		valid(len(f.Token) == 32 && f.Device == 0 && f.Bytes >= 0)
+	} else {
+		valid(f.Device > 0 && len(f.Token) == 64)
+	}
 	if f.Direction == "" {
 		f.Direction = "download"
 	}
 	valid(f.Direction == "download" || f.Direction == "upload")
-	if f.Bytes == 0 {
+	if f.Bytes == 0 && !stream {
 		f.Bytes = 1 << 20
 	}
-	valid(f.Bytes > 0 && f.Bytes <= 1<<20)
+	valid(f.Bytes >= 0 && f.Bytes <= 1<<20)
 	var node, rate, capacity int64
 	var group string
 	allowed(r.row("select id,group_name,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
-	allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
+	if stream {
+		allowed(r.row("select a.id,d.id from accounts a join devices d on d.uid=a.id where d.stream_digest=$1 and d.feed_digest is not null and not a.suspended for update of a,d", hash(f.Token)).Scan(&uid, &f.Device) == nil)
+	} else {
+		allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
+	}
 	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
 	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
-	require(available-pending >= rate*f.Bytes, 409, "limit")
-	require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) == 0, 409, "busyTransfer")
+	room := (available - pending) / rate
 	if capacity > 0 {
-		require(r.nodeLoad(node)+f.Bytes <= capacity*1048576, 409, "limit")
+		room = min(room, capacity*1048576-r.nodeLoad(node))
 	}
-	batch := "local-" + random(16)
+	require(room > 0, 409, "limit")
+	prefix := "local-"
+	if stream {
+		if f.Bytes == 0 {
+			r.exec("insert into accesses(uid,node,kind) values($1,$2,'clientTraffic')", uid, node)
+			return M{"speed": speed}
+		}
+		prefix = "stream-"
+		f.Bytes = min(f.Bytes, room)
+		require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) < 32, 409, "busyTransfer")
+	} else {
+		require(room >= f.Bytes, 409, "limit")
+		require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) == 0, 409, "busyTransfer")
+	}
+	batch := prefix + random(16)
 	r.exec("insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,direction,octets) values($1,$2,$3,$4,$5,$6,1,now()+interval '2 minutes',now(),$7,$8)", hash(batch), batch, node, uid, f.Device, rate, f.Direction, f.Bytes)
-	r.exec("insert into accesses(uid,node,kind) values($1,$2,'transfer')", uid, node)
-	return M{"batch": batch, "speed": speed, "bytes": f.Bytes}
+	if !stream {
+		r.exec("insert into accesses(uid,node,kind) values($1,$2,'transfer')", uid, node)
+	}
+	return M{"batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
 }
 func (r *request) nodeLoad(id int64) int64 {
 	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and completed is null and expires>now()))::bigint from measured_usage where node=$1 and happened>=date_trunc('month',now())", id)
@@ -59,7 +82,22 @@ func (r *request) finishTransfer(identity string) M {
 	var id int64
 	allowed(r.row("select id from nodes where digest=$1 and enrolled and not revoked for update", hash(identity)).Scan(&id) == nil)
 	b := r.in.Batch
-	allowed(strings.HasPrefix(b, "local-") && r.count("select count(*) from transfers where node=$1 and batch=$2", id, b) == 1)
+	// Serialize settlement with claims from another node so that an in-flight
+	// reservation cannot disappear between reading used and reserved amounts.
+	allowed(r.count(`select count(*) from (select a.id from accounts a join transfers t on t.uid=a.id
+ where t.batch=$1 and t.node=$2 for update of a) locked`, b, id) == 1)
+	if strings.HasPrefix(b, "stream-") {
+		n := r.in.Bytes
+		valid(n >= 0 && n <= 1<<20)
+		// Keep zero-byte receipts for replay protection without booking usage.
+		require(r.exec(`update transfers set delivered=$3,octets=case when $3=0 then octets else $3 end,
+ completed=coalesce(completed,now()) where node=$1 and batch=$2 and $3<=octets and (delivered is null or delivered=$3)`, id, b, n) == 1, 409, "conflict")
+		if n == 0 {
+			return M{"ack": b}
+		}
+	} else {
+		allowed(r.in.Bytes == 0 && strings.HasPrefix(b, "local-") && r.count("select count(*) from transfers where node=$1 and batch=$2", id, b) == 1)
+	}
 	r.exec("insert into usage_batches(node,batch,uid,mib,happened,raw_mib,rate,source) select node,batch,uid,(mib*rate+99)/100,claimed,mib,rate,'transfer' from transfers where node=$1 and batch=$2 on conflict do nothing", id, b)
 	r.exec("update transfers set completed=coalesce(completed,now()) where node=$1 and batch=$2", id, b)
 	return M{"ack": b}
@@ -80,7 +118,7 @@ func (r *request) profile() M {
 	token := random(32)
 	// Retire legacy account-wide profiles once, without invalidating sibling devices.
 	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-	require(r.exec("update devices set profile_digest=$1,feed_digest=null,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
+	require(r.exec("update devices set profile_digest=$1,feed_digest=null,stream_digest=null,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,$3)", u, f.Node, f.Kind)
 	profile := M{"version": 1, "node": name, "endpoint": address, "device": f.Device, "token": token, "expires": ends.UTC().Format(time.RFC3339)}
 	raw, err := json.MarshalIndent(profile, "", "  ")

@@ -1,4 +1,4 @@
-# C4–C8 · 隔离测试 / Integration lab
+# C4–C11 · 隔离测试 / Integration lab
 
 中文版与 English · [API](../contracts/integration.md) · [C3](STAGING.md)
 
@@ -28,15 +28,27 @@ bash deploy/stage/node.sh start "$EDGE" "$API" "$PORTAL" "$REV"
 bash deploy/stage/node.sh status "$EDGE" "$API" "$PORTAL" "$REV"
 ```
 
-C9 升级先构建并启动新节点，验证旧面板同步后再切换面板。新增设备摘要列为空时可读旧凭据。首次签发设备配置会废止原共用配置。回退优先恢复匹配版本的程序，保留新增列和流水，旧面板不能使用设备独立配置，须重新签发。不要直接覆盖业务库。
+C11 升级请先保存备份并验证还原，再更新面板与探针，最后构建并启动节点和网关。新增设备摘要列为空时可读旧凭据。首次签发设备配置会废止原共用配置。回退优先恢复匹配版本的程序，保留新增列和流水，旧面板不能使用设备独立配置，须重新签发。不要直接覆盖业务库。
 
 仅在后台确认撤销或重置身份后，将新接入码从受保护的标准输入传给 `node.sh reenroll`，参数与 start 相同。保留节点 ID、历史和待确认批次。检查旧身份失效、探针与同步版本。接入失败重新申请，普通重启不得更换身份。
 
-Upgrade the node first. Keep the additive device column, ledger and previous images. Legacy shared access ends on first device issue. An older panel needs replacement profiles. After an intentional identity reset only, supply a fresh enrollment code on protected stdin to `node.sh reenroll` with the same arguments as start. Verify synchronization, probe and pending receipts. Request a fresh code if interrupted.
+For C11 upgrade the panel and probe before the node and gateway. Keep the additive device column, ledger and previous images. Legacy shared access ends on first device issue. An older panel needs replacement profiles. After an intentional identity reset only, supply a fresh enrollment code on protected stdin to `node.sh reenroll` with the same arguments as start. Verify synchronization, probe and pending receipts. Request a fresh code if interrupted.
 
 若更新失败，停止新探针和节点，切回已保存的 C3 源码与镜像，使用原参数执行 C3 安装并核对身份。C3 会关闭注册与支付。原目录和数据库保留，禁止覆盖回退后新增的业务数据。下次重新启用前复核 integration 目录与运行凭据。
 
 On failure stop the new probe and node, restore the pinned C3 source and image, rerun C3 with the original arguments and verify identities. C3 closes registration and payments. Preserve the database and the integration directory. Review credentials before reactivation. Never overwrite new business data.
+
+## C11 客户端 / Client profiles
+
+1. 确认后台节点版本为 0.5.0，期望版本与已应用版本一致且探针正常。旧节点仅保留 HTTPS 内容测试。旧订阅请重新签发一次，原设备文件会失效。
+2. 在用户中心选择设备并签发订阅。按客户端选择 Mihomo YAML、sing-box JSON 或 VLESS 链接文件。文件包含设备凭据，请勿发给他人。支持自定义请求头的工具可按[设备订阅契约](../contracts/stream-v1.md)刷新，不要把密钥拼入网址。
+3. 只在隔离客户端导入，使用回环代理端口 2080。默认仅允许部署设置中的 API 域名和 443 端口。经本机代理请求 `https://<API域名>/health`，核对响应和后台按设备统计的上下行字节。使用域名解析交给服务端的 SOCKS5 或 HTTP CONNECT，避免客户端把域名转换为 IP 后被拒。撤销设备后原配置应不能继续取用数据。
+4. 如需限定其他自有测试服务，在节点的受控部署环境设置 `XP_STREAM_HOSTS`，用英文逗号分隔最多 16 个公网完整域名。该列表取代默认目标。端口仅 443，不接受通配符、私网和任意目标。测试环境不依赖外部客户端组件启动。
+5. 每笔计量先预留，实际写入后按原倍率结算。重启前等待积压清零。异常断电留下的 .inflight 表示结果不确定，需按批次对账，不要当作已送达。切回旧节点前排空回执。保留迁移 010、原身份和账单。格式 6 备份兼容旧版导入。
+
+Check node 0.5.0, probe status and applied revision. Reissue the device feed once after upgrading. Import a private Mihomo, sing-box or VLESS file. Only one local listener may use port 2080. Use HTTP CONNECT or remote DNS through SOCKS5 to request the configured API health URL. Compare both directions in the ledger, then verify revocation. No UDP or arbitrary forwarding. XP_STREAM_HOSTS optionally replaces the default with up to 16 comma-separated public DNS names on port 443. Drain receipts before rollback and reconcile interrupted writes. Protect all profile files.
+
+The CI suite exercises VLESS over loopback and checks TLS profile output. To repeat native desktop checks locally, set XP_MIHOMO and XP_SINGBOX to verified executable paths before running `node tests/business.mjs` in the isolated test environment. The binaries are never shipped with X-Panel.
 
 ## 体验 / Exercise
 

@@ -99,8 +99,13 @@ async function snapshot() {
         "select to_regclass('public.measured_service') is not null as ready",
       )
     ).rows[0].ready;
+    const streams = (
+      await c.query(
+        "select to_regclass('public.stream_device') is not null as ready",
+      )
+    ).rows[0].ready;
     const data = {
-      version: sized ? 5 : ops ? 4 : live ? 3 : modern ? 2 : 1,
+      version: streams ? 6 : sized ? 5 : ops ? 4 : live ? 3 : modern ? 2 : 1,
       tables: {},
     };
     for (const n of ops ? tables : live ? v3 : modern ? v2 : legacy) {
@@ -141,7 +146,7 @@ async function verify() {
           ? v3
           : tables;
   if (
-    ![1, 2, 3, 4, 5].includes(data.version) ||
+    ![1, 2, 3, 4, 5, 6].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -169,6 +174,7 @@ async function verify() {
       "007_device_keys",
       "008_operations",
       ...(data.version >= 5 ? ["009_bytes"] : []),
+      ...(data.version >= 6 ? ["010_streams"] : []),
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
@@ -239,6 +245,8 @@ async function verify() {
       );
     if (data.version < 5)
       await c.query(readFileSync("server/migrations/009_bytes.sql", "utf8"));
+    if (data.version < 6)
+      await c.query(readFileSync("server/migrations/010_streams.sql", "utf8"));
     await c.query("COMMIT");
     console.log("Restored isolated copy / 已还原到独立数据库", database);
   } finally {
