@@ -133,7 +133,7 @@ for (const scope of ["user", "admin"]) {
         await page.locator(".tools button").first().click();
         await expect(page.locator("html")).toHaveAttribute("lang", language);
       }
-      for (const width of [1440, 768, 360]) {
+      for (const width of [1440, 946, 768, 360]) {
         await page.setViewportSize({ width, height: 900 });
         for (let i = 0; i < size; i++) {
           if (width <= 900) await page.locator("button.toggle").click();
@@ -142,6 +142,19 @@ for (const scope of ["user", "admin"]) {
           await tab.click();
           await expect(page.locator(".top h1")).toHaveText(title);
           await expect(page.locator(".canvas")).toBeVisible();
+          if (width <= 946) {
+            const clipped = await page
+              .locator(".tableWrap")
+              .evaluateAll(
+                (wrappers) =>
+                  wrappers.filter(
+                    (w) =>
+                      w.querySelector("button") &&
+                      w.scrollWidth > w.clientWidth + 1,
+                  ).length,
+              );
+            expect(clipped, title + " " + language + " " + width).toBe(0);
+          }
           if (!admin && width === 360 && i === 4) {
             const issue = page.locator("table button").first();
             await expect(issue).toBeVisible();

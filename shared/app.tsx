@@ -523,6 +523,7 @@ export function mount(
         {open && (
           <button
             className="scrim"
+            aria-hidden="true"
             tabIndex={-1}
             aria-label={t("close")}
             onClick={() => setOpen(false)}

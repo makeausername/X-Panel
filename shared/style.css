@@ -556,6 +556,8 @@ td small {
   justify-content: center;
 }
 .tableWrap {
+  container: records / inline-size;
+  width: 100%;
   max-width: 100%;
   overflow: auto;
 }
@@ -832,7 +834,7 @@ progress::-webkit-progress-value {
   }
 }
 /* A narrow card must expose its controls without a horizontal swipe. */
-@media (max-width: 760px) {
+@container records (max-width: 920px) {
   .tableWrap table,
   .tableWrap tbody,
   .tableWrap tr {
