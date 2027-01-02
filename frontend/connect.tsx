@@ -602,7 +602,17 @@ export function Connect({ s, ask, go }: PageProps) {
         <Button variant="outline" onClick={() => go("devices")}>
           {t("devices")}
         </Button>
-        <Button variant="ghost" onClick={() => go("subscriptions")}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            go("subscriptions");
+            requestAnimationFrame(() => {
+              const heading = document.getElementById("nodeList");
+              heading?.focus({ preventScroll: true });
+              heading?.scrollIntoView({ block: "start" });
+            });
+          }}
+        >
           {t("lineList")}
         </Button>
       </div>

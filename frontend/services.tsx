@@ -5,19 +5,16 @@ import { useState } from "react";
 import {
   Button,
   Panel,
-  Badge,
   Stats,
-  Table,
   t,
   bilingual,
   pass,
-  date,
   amount,
   money,
   Secret,
 } from "../shared/ui";
 import { Records } from "../shared/operations";
-import type { PageProps, Result } from "../shared/model";
+import type { PageProps, Result, State } from "../shared/model";
 export function WalletPage({ s, ask }: PageProps) {
   return (
     <>
@@ -180,6 +177,45 @@ async function download(
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return new File([blob], a.download, { type: blob.type });
 }
+type LocationRow = NonNullable<State["locations"]>[number];
+
+// Account quota and suspension affect import eligibility, not node health.
+function nodeHealth(n: LocationRow) {
+  if (n.maintenance) return "maintenance";
+  if (!n.observed || n.reachable == null || n.fresh == null) return "unknown";
+  if (!n.reachable || !n.fresh) return "nodeOffline";
+  return n.synced ? "nodeOnline" : "syncPending";
+}
+const displayName = (n: LocationRow) =>
+  bilingual(n.display_name, n.display_en) || n.name;
+
+function NodeList({ nodes = [] }: { nodes?: State["locations"] }) {
+  return (
+    <section className="panel nodeOverview" aria-labelledby="nodeList">
+      <h3 id="nodeList" tabIndex={-1}>
+        {t("lineList")}
+      </h3>
+      {nodes.length ? (
+        <ul className="nodeGrid">
+          {nodes.map((n) => {
+            const health = nodeHealth(n);
+            return (
+              <li key={n.id}>
+                <strong dir="auto">{displayName(n)}</strong>
+                <span className="nodeSignal" data-state={health}>
+                  {t(health)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="empty">{t("noVisibleNodes")}</p>
+      )}
+    </section>
+  );
+}
+
 export function Subscriptions(props: PageProps) {
   const { s, ask, go } = props;
   const [profile, set] = useState<Result>(),
@@ -188,32 +224,11 @@ export function Subscriptions(props: PageProps) {
     [busy, pending] = useState(false);
   const devices = s.devices ?? [],
     [selection, choose] = useState(0);
-  const [match, filter] = useState(""),
-    [region, setRegion] = useState(""),
-    [availableOnly, setAvailableOnly] = useState(false),
-    [only, setOnly] = useState(false);
-  const favoriteKey = "xp-stars-" + s.me?.[0]?.id;
-  const [stars, setStars] = useState<number[]>(() => {
-    try {
-      return (localStorage.getItem(favoriteKey) || "")
-        .split(",")
-        .map(Number)
-        .filter((n) => n > 0);
-    } catch {
-      return [];
-    }
-  });
-  const toggleStar = (id: number) => {
-    const updated = stars.includes(id)
-      ? stars.filter((n) => n !== id)
-      : [...stars, id];
-    setStars(updated);
-    try {
-      localStorage.setItem(favoriteKey, updated.join(","));
-    } catch {
-      show(t("failed"));
-    }
-  };
+  const [target, selectTarget] = useState(0);
+  const options = (s.locations ?? []).filter(
+    (x) => x.available && nodeHealth(x) === "nodeOnline",
+  );
+  const diagnostic = options.find((x) => x.id === target) ?? options[0];
   const device = devices.find((x) => x.id === selection)?.id ?? devices[0]?.id;
   async function test(upload = false) {
     if (!profile?.endpoint || !profile.token || busy) return;
@@ -304,16 +319,21 @@ export function Subscriptions(props: PageProps) {
   return (
     <>
       <Connect {...props} />
-      <Panel
-        title="subscriptions"
-        tools={
-          <Button variant="outline" onClick={() => go("guide")}>
-            {t("clients")}
-          </Button>
-        }
-      >
+      <NodeList nodes={s.locations} />
+      <section className="panel subscriptionTools">
+        <details className="advanced">
+          <summary>{t("history")}</summary>
+          <div className="recordStack">
+            <Records {...props} />
+          </div>
+        </details>
         <details className="advanced">
           <summary>{t("manualSetup")}</summary>
+          <p>
+            {t("activeStreams")} · {s.activity?.[0]?.streams ?? 0} ·{" "}
+            {t("activeProfiles")} · {s.activity?.[0]?.profiles ?? 0} ·{" "}
+            {t("activeSources")} · {s.activity?.[0]?.sources ?? 0}
+          </p>
           <p>{t(s.integration ? "networkProfile" : "profileHint")}</p>
           {!s.services?.length ? (
             <Button onClick={() => go("shop")}>{t("shop")}</Button>
@@ -365,6 +385,42 @@ export function Subscriptions(props: PageProps) {
               >
                 {t("feed")}
               </Button>
+              {diagnostic && (
+                <>
+                  <select
+                    aria-label={t("node")}
+                    value={diagnostic.id}
+                    onChange={(e) => {
+                      selectTarget(+e.target.value);
+                      set(undefined);
+                    }}
+                  >
+                    {options.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {displayName(n)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      ask({
+                        title: "profileIssue",
+                        action: "profile",
+                        hint: t("diagnosticInfo"),
+                        fields: [pass],
+                        data: { node: diagnostic.id, device, kind: format },
+                        after: (v) => {
+                          set(v);
+                          show("syncHint");
+                        },
+                      })
+                    }
+                  >
+                    {t("profileIssue")}
+                  </Button>
+                </>
+              )}
               {devices.find((x) => x.id === device)?.issued && (
                 <Button
                   variant="ghost"
@@ -385,156 +441,7 @@ export function Subscriptions(props: PageProps) {
             </div>
           )}
         </details>
-        <h3>{t("lineList")}</h3>
-        <p>
-          {t("activeStreams")} · {s.activity?.[0]?.streams ?? 0}　
-          {t("activeProfiles")} · {s.activity?.[0]?.profiles ?? 0}　
-          {t("activeSources")} · {s.activity?.[0]?.sources ?? 0}
-        </p>
-        <label>
-          <input
-            type="checkbox"
-            checked={availableOnly}
-            onChange={(e) => setAvailableOnly(e.target.checked)}
-          />
-          {t("availableOnly")}
-        </label>
-        <div className="row">
-          <label>
-            {t("lineSearch")}
-            <input
-              type="search"
-              value={match}
-              onChange={(e) => filter(e.target.value)}
-            />
-          </label>
-          <label>
-            {t("region")}
-            <select value={region} onChange={(e) => setRegion(e.target.value)}>
-              <option value="">{t("allRegions")}</option>
-              {[
-                ...new Set(s.locations?.map((x) => x.region).filter(Boolean)),
-              ].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <Button
-            variant="outline"
-            aria-pressed={only}
-            onClick={() => setOnly(!only)}
-          >
-            {only ? "★" : "☆"} {t("starred")}
-          </Button>
-        </div>
-        <Table
-          heads={[
-            "name",
-            "region",
-            "carrier",
-            "multiplier",
-            "status",
-            "probeTime",
-            "action",
-          ]}
-          rows={(s.locations ?? [])
-            .filter(
-              (x) =>
-                (!availableOnly || x.available) &&
-                (!only || stars.includes(x.id)) &&
-                (!region || x.region === region) &&
-                [
-                  x.name,
-                  x.display_name,
-                  x.display_en,
-                  x.region,
-                  x.carrier,
-                  x.rate / 100 + "×",
-                ]
-                  .join(" ")
-                  .toLowerCase()
-                  .includes(match.trim().toLowerCase()),
-            )
-            .map((x) => [
-              <>
-                <Button
-                  variant="outline"
-                  aria-label={t("starred") + " " + x.name}
-                  aria-pressed={stars.includes(x.id)}
-                  onClick={() => toggleStar(x.id)}
-                >
-                  {stars.includes(x.id) ? "★" : "☆"}
-                </Button>{" "}
-                {bilingual(x.display_name, x.display_en) || x.name}
-                <small>
-                  {x.multi ? "VLESS · Trojan · SS" : x.stream ? "VLESS" : "—"}{" "}
-                  {x.native_enabled && (x.box_ready || x.xray_ready)
-                    ? "· REALITY"
-                    : ""}
-                </small>
-              </>,
-              x.region || "—",
-              x.carrier || "—",
-              x.rate / 100 + "×",
-              <Badge
-                label={
-                  x.maintenance
-                    ? "maintenance"
-                    : !x.fresh
-                      ? "down"
-                      : !x.synced
-                        ? "syncPending"
-                        : !x.observed
-                          ? "unknown"
-                          : x.reachable
-                            ? x.available
-                              ? "normal"
-                              : "limit"
-                            : "down"
-                }
-              />,
-              x.checked
-                ? date(x.checked) +
-                  " · " +
-                  t(
-                    x.probe_source === "external"
-                      ? "externalProbeJ"
-                      : "nodeProbeJ",
-                  ) +
-                  (x.observed && x.reachable && x.latency != null
-                    ? " · " + x.latency + " ms"
-                    : "")
-                : "—",
-              <Button
-                variant="outline"
-                disabled={
-                  !device ||
-                  !x.available ||
-                  !x.fresh ||
-                  x.maintenance ||
-                  !x.synced ||
-                  !x.observed ||
-                  !x.reachable
-                }
-                onClick={() =>
-                  ask({
-                    title: "profileIssue",
-                    action: "profile",
-                    hint: t("diagnosticInfo"),
-                    fields: [pass],
-                    data: { node: x.id, device, kind: format },
-                    after: (v) => {
-                      set(v);
-                      show("syncHint");
-                    },
-                  })
-                }
-              >
-                {t("profileIssue")}
-              </Button>,
-            ])}
-        />
-      </Panel>
+      </section>
       {profile?.secret && profile.device === device && (
         <Panel
           title={
@@ -616,7 +523,6 @@ export function Subscriptions(props: PageProps) {
           <p role="status">{t(status)}</p>
         </Panel>
       )}
-      <Records {...props} />
     </>
   );
 }

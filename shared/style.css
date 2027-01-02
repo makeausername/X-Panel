@@ -1025,3 +1025,33 @@ progress::-webkit-progress-value {
  font-size:12px;font-weight:600;background:color-mix(in srgb,var(--accent) 8%,var(--panel));
  padding:2px 8px;border-radius:6px;
 }
+
+.nodeOverview {container-type:inline-size}
+#nodeList {scroll-margin-top:96px; font-size:18px; margin:0 0 16px}
+.nodeGrid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  list-style:none;
+  padding:0;
+  margin:0;
+}
+.nodeGrid li {
+  display:flex;align-items:center;justify-content:space-between;
+  gap:12px;min-height:54px;padding:10px 15px;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+}
+.nodeGrid strong {min-width:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.nodeSignal {display:inline-flex;gap:7px;align-items:center;flex:none;font-size:13px;color:var(--muted)}
+.nodeSignal::before {content:"";height:7px;width:7px;border-radius:50%;background:currentColor}
+.nodeSignal[data-state=nodeOnline] {color:var(--good)}
+.nodeSignal[data-state=nodeOffline] {color:var(--bad)}
+.nodeSignal:is([data-state=maintenance],[data-state=syncPending]) {color:var(--warn)}
+@container (max-width:760px){.nodeGrid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:480px){.nodeGrid {grid-template-columns:minmax(0,1fr);gap:7px}.nodeGrid li {padding-inline:12px;min-height:48px}}
+.subscriptionTools {padding-block:6px}
+.subscriptionTools > .advanced {margin:0;padding-block:5px}
+.subscriptionTools > .advanced:first-child {border-top:0}
+.subscriptionTools > .advanced > summary {min-height:44px}
+.subscriptionTools .recordStack {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding-block:8px}
+.subscriptionTools select {max-width:100%}

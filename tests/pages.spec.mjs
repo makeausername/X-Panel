@@ -176,11 +176,23 @@ for (const scope of ["user", "admin"]) {
               );
             expect(clipped, title + " " + language + " " + width).toBe(0);
           }
-          if (!admin && width === 360 && i === 4) {
-            const issue = page.locator("table button").first();
-            await expect(issue).toBeVisible();
-            const rect = await issue.boundingBox();
-            expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          if (!admin && i === 4) {
+            const list = page.locator(".nodeOverview");
+            await expect(list).toBeVisible();
+            await expect(list.locator("table,button,input,select")).toHaveCount(
+              0,
+            );
+            await expect(list.locator(".nodeSignal").first()).toBeVisible();
+            const compact = await list
+              .locator("li")
+              .evaluateAll((rows) =>
+                rows.every(
+                  (r) =>
+                    r.scrollWidth <= r.clientWidth + 1 &&
+                    r.getBoundingClientRect().right <= innerWidth,
+                ),
+              );
+            expect(compact).toBe(true);
           }
           const overflow = await page.evaluate(
             () => document.documentElement.scrollWidth - window.innerWidth,
@@ -372,6 +384,16 @@ for (const scope of ["user", "admin"]) {
         .filter({ hasText: "Subscriptions" })
         .click();
       await expect(page.locator(".canvas .panel").first()).toBeVisible();
+      await page
+        .getByRole("button", { name: "Node list", exact: true })
+        .click();
+      await expect(page.locator("#nodeList")).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "Create profile" }),
+      ).toHaveCount(0);
+      await page
+        .getByText("Advanced setup and testing", { exact: true })
+        .click();
       await page
         .getByRole("button", { name: "Create profile" })
         .first()
