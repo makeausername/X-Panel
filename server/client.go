@@ -21,7 +21,15 @@ func streamKey(secret string) string {
 	return string(b)
 }
 
+func publicServerID(raw string) string {
+	h := streamKey(raw)
+	return strings.Join([]string{h[:8], h[8:12], h[12:16], h[16:20], h[20:]}, "-")
+}
 func clientFile(nodes []M, format, secret string) ([]byte, string) {
+	return renderClient(nodes, clientOptions{format: format, proto: "vless"}, secret, 0, nil)
+}
+func renderClient(nodes []M, opt clientOptions, secret string, device int64, metadata M) ([]byte, string) {
+	format, proto := opt.format, opt.proto
 	h := streamKey(secret)
 	uuid := strings.Join([]string{h[:8], h[8:12], h[12:16], h[16:20], h[20:]}, "-")
 	var entries []M
@@ -41,19 +49,86 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 		}
 		tag := fmt.Sprintf("XP-%d", node["id"])
 		names = append(names, tag)
+		id := node["id"].(int64)
+		path := "/connect"
+		if proto != "vless" {
+			path = "/" + proto + "/" + routeLabel(secret, device, id)
+		}
+		pw := nodePassword(secret, proto, id)
+		plugin := "mode=websocket;host=" + host + ";path=" + path + ";mux=0"
+		if tls {
+			plugin += ";tls"
+		}
+		const cipher = "aes-256-gcm"
 		switch format {
 		case "mihomo", "provider":
-			p := M{"name": tag, "type": "vless", "server": host, "port": port, "uuid": uuid, "network": "ws", "tls": tls, "udp": false, "ws-opts": M{"path": "/connect"}}
+			p := M{"name": tag, "type": "vless", "server": host, "port": port, "uuid": uuid, "network": "ws", "tls": tls, "udp": false, "ws-opts": M{"path": path}}
 			if tls {
 				p["servername"] = host
 			}
+			if proto == "trojan" {
+				p["type"] = "trojan"
+				p["password"] = pw
+				delete(p, "uuid")
+				delete(p, "tls")
+				p["sni"] = host
+				delete(p, "servername")
+			}
+			if proto == "ss" {
+				p = M{"name": tag, "type": "ss", "server": host, "port": port, "cipher": cipher, "password": pw, "udp": false, "plugin": "v2ray-plugin", "plugin-opts": M{"mode": "websocket", "host": host, "path": path, "tls": tls, "mux": false}}
+			}
 			entries = append(entries, p)
 		case "sing-box":
-			p := M{"type": "vless", "tag": tag, "server": host, "server_port": port, "uuid": uuid, "network": "tcp", "transport": M{"type": "ws", "path": "/connect"}}
+			p := M{"type": "vless", "tag": tag, "server": host, "server_port": port, "uuid": uuid, "network": "tcp", "transport": M{"type": "ws", "path": path}}
 			if tls {
 				p["tls"] = M{"enabled": true, "server_name": host}
 			}
+			if proto == "trojan" {
+				p["type"] = "trojan"
+				p["password"] = pw
+				delete(p, "uuid")
+			}
+			if proto == "ss" {
+				p = M{"type": "shadowsocks", "tag": tag, "server": host, "server_port": port, "method": cipher, "password": pw, "network": "tcp", "plugin": "v2ray-plugin", "plugin_opts": plugin}
+			}
 			entries = append(entries, p)
+		case "json":
+			entry := M{"name": tag, "server": host, "port": port, "protocol": proto, "tls": tls, "path": path, "network": "ws", "region": node["region"], "rate": node["rate"]}
+			if proto == "vless" {
+				entry["uuid"] = uuid
+			} else {
+				entry["password"] = pw
+			}
+			if proto == "ss" {
+				entry["method"] = cipher
+				entry["plugin"] = "v2ray-plugin"
+				entry["plugin_opts"] = plugin
+			}
+			entries = append(entries, entry)
+		case "v2rayjson":
+			settings := M{"vnext": []M{{"address": host, "port": port, "users": []M{{"id": uuid, "encryption": "none"}}}}}
+			if proto == "trojan" {
+				settings = M{"servers": []M{{"address": host, "port": port, "password": pw}}}
+			}
+			transport := M{"network": "ws", "wsSettings": M{"path": path}}
+			if tls {
+				transport["security"] = "tls"
+				transport["tlsSettings"] = M{"serverName": host}
+			}
+			entries = append(entries, M{"tag": tag, "protocol": proto, "settings": settings, "streamSettings": transport})
+		case "sip008":
+			entries = append(entries, M{"id": publicServerID(nodePassword(secret, "sip008", id)), "remarks": tag, "server": host, "server_port": port, "password": pw, "method": cipher, "plugin": "v2ray-plugin", "plugin_opts": plugin})
+		case "sip002", "ss":
+			link := url.URL{Scheme: "ss", User: url.User(base64.RawURLEncoding.EncodeToString([]byte(cipher + ":" + pw))), Host: net.JoinHostPort(host, strconv.Itoa(port)), Path: "/", RawQuery: url.Values{"plugin": {"v2ray-plugin;" + plugin}}.Encode(), Fragment: tag}
+			links = append(links, link.String())
+		case "trojan":
+			q := url.Values{"type": {"ws"}, "path": {path}, "security": {"none"}}
+			if tls {
+				q.Set("security", "tls")
+				q.Set("sni", host)
+			}
+			link := url.URL{Scheme: "trojan", User: url.User(pw), Host: net.JoinHostPort(host, strconv.Itoa(port)), RawQuery: q.Encode(), Fragment: tag}
+			links = append(links, link.String())
 		case "vless", "v2ray":
 			q := url.Values{"type": {"ws"}, "path": {"/connect"}, "encryption": {"none"}, "security": {"none"}}
 			if tls {
@@ -81,22 +156,54 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 		data, err = json.MarshalIndent(M{"log": M{"disabled": true}, "inbounds": []M{{"type": "mixed", "listen": "127.0.0.1", "listen_port": 2080}}, "outbounds": append([]M{selector}, entries...), "route": M{"final": "XP"}}, "", "  ")
 		check(err)
 		return data, "json"
-	case "v2ray":
+	case "json", "sip008", "v2rayjson":
+		result := M{"version": 1, "servers": entries}
+		for k, v := range metadata {
+			result[k] = v
+		}
+		if format == "v2rayjson" {
+			result = M{"outbounds": entries, "inbounds": []M{{"listen": "127.0.0.1", "port": 2080, "protocol": "socks", "settings": M{"auth": "noauth", "udp": false}}}}
+		}
+		data, err = json.MarshalIndent(result, "", "  ")
+		check(err)
+		return data, "json"
+	case "v2ray", "ss":
 		return []byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))), "txt"
 	default:
 		return []byte(strings.Join(links, "\n") + "\n"), "txt"
 	}
 }
 
-func (r *request) exportClient(data M, format, secret string) {
+func (r *request) exportClient(data M, opt clientOptions, secret string) {
+	format := opt.format
 	var body []byte
 	var ext string
 	if format == "mihomo-live" {
-		body = liveProfile(data["nodes"].([]M), r.portalOrigin(), secret, data["device"].(int64))
+		body = liveProfile(data["nodes"].([]M), r.portalOrigin(), secret, data["device"].(int64), opt.suffix())
 		ext = "yaml"
 	} else {
-		body, ext = clientFile(data["nodes"].([]M), format, secret)
+		metadata := M{}
+		if format == "json" || format == "sip008" {
+			used, total := data["weighted_bytes"].(int64)/100, data["quota_mib"].(int64)*1048576
+			metadata["bytes_used"] = used
+			metadata["bytes_remaining"] = total - used
+			if format == "json" {
+				up := data["upload_bytes"].(int64)
+				metadata["version"] = 4
+				metadata["sub_name"] = "X-Panel"
+				metadata["class_expire_date"] = data["paid_until"]
+				metadata["total_traffic"] = total
+				metadata["used_upload_traffic"] = up
+				metadata["used_download_traffic"] = used - up
+				root := r.portalOrigin() + "/api/user/subscription?format="
+				metadata["sub_url"] = M{"sing-box": root + "singbox" + opt.suffix(), "clash": root + "clash" + opt.suffix()}
+			}
+		}
+		body, ext = renderClient(data["nodes"].([]M), opt, secret, data["device"].(int64), metadata)
 	}
+	r.clientResponse(data, format, ext, body)
+}
+func (r *request) clientResponse(data M, format, ext string, body []byte) {
 	r.c.Header("Content-Disposition", "attachment; filename=xpanel-"+format+"."+ext)
 	r.c.Header("Cache-Control", "private, no-store")
 	r.c.Header("X-Subscription-Expires", data["paid_until"].(time.Time).UTC().Format(time.RFC3339))

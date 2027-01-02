@@ -21,7 +21,7 @@ func (r *request) adminCommand() M {
 		return r.testCode()
 	case "validateSite", "saveSite", "publishSite", "restoreSite":
 		return r.editSite()
-	case "metadata", "cloneNode", "renewNode":
+	case "shareGroups", "metadata", "cloneNode", "renewNode":
 		return r.manageNode()
 	case "catalog", "batch", "issue", "voidCard", "declineRefund":
 		return r.tradeAdmin()
@@ -145,7 +145,7 @@ func (r *request) adminCommand() M {
 			valid(r.exec("update nodes set maintenance=$1,revision=revision+1 where id=$2 and not revoked", f.Enabled, f.ID) == 1)
 		case "reconfigure":
 			valid(safeCode.MatchString(f.Group))
-			valid(r.exec("update nodes set group_name=$1,revision=revision+1 where id=$2 and not revoked", f.Group, f.ID) == 1)
+			valid(r.exec("update nodes set group_name=$1,shared_groups='',revision=revision+1 where id=$2 and not revoked", f.Group, f.ID) == 1)
 		case "revoke":
 			require(r.count("select count(*) from transfers where node=$1 and completed is null and expires>now()", f.ID) == 0, 409, "conflict")
 			r.reauth()
@@ -156,7 +156,7 @@ func (r *request) adminCommand() M {
 		require(r.count("select count(*) from samples where node=$1", f.ID) < 100, 409, "limit")
 		allowed(r.can("tech"))
 		valid(f.Amount > 0 && f.Amount < 1000000)
-		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join measured_service s using(group_name) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.units<s.quota*100 and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
+		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join measured_service s on (s.group_name=n.group_name or s.group_name=any(string_to_array(n.shared_groups,','))) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.units<s.quota*100 and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
 	default:
 		return r.operate()
 	}

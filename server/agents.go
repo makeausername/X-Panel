@@ -44,7 +44,7 @@ func (r *request) syncAgent(kind string) M {
 		var id, rev int64
 		var group string
 		var paused bool
-		allowed(r.row("select id,revision,group_name,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &group, &paused) == nil)
+		allowed(r.row("select id,revision,concat_ws(',',group_name,nullif(shared_groups,'')),maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &group, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
 		valid(f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
 		if r.edge != "" {
@@ -76,7 +76,7 @@ func (r *request) syncAgent(kind string) M {
 		}
 		raw := r.list(`select s.uid,s.ends,s.quota-floor(s.units/100)::bigint remaining,s.speed,s.devices,c.digest credential,
  (select json_object_agg(k.id,k.profile_digest) filter(where k.profile_digest is not null) from
- (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from measured_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=$2 and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, group)
+ (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from measured_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and s.group_name=any(string_to_array($2,',')) and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, group)
 		var users []agent.User
 		check(json.Unmarshal(raw, &users))
 		delta := len(f.Known) > 0

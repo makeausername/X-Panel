@@ -17,7 +17,7 @@ func (r *request) portalOrigin() string {
 
 func clientKind(kind, ua string) string {
 	switch kind {
-	case "", "mihomo", "provider", "mihomo-live", "vless", "sing-box", "v2ray":
+	case "json", "ss", "trojan", "sip002", "sip008", "v2rayjson", "", "mihomo", "provider", "mihomo-live", "vless", "sing-box", "v2ray":
 		return kind
 	case "clash":
 		return "mihomo"
@@ -40,7 +40,7 @@ func clientKind(kind, ua string) string {
 
 // The provider URL contains no credential. Derive its cache namespace from
 // the device and issuance so profiles cannot share another account's cache.
-func liveProfile(nodes []M, origin, secret string, device int64) []byte {
+func liveProfile(nodes []M, origin, secret string, device int64, suffix string) []byte {
 	ready := false
 	for _, n := range nodes {
 		if n["stream"] == true {
@@ -49,9 +49,9 @@ func liveProfile(nodes []M, origin, secret string, device int64) []byte {
 		}
 	}
 	require(ready, 409, "offline")
-	name := fmt.Sprintf("XP-%d-%s", device, hash("cache/" + secret)[:12])
+	name := fmt.Sprintf("XP-%d-%s", device, hash("cache/" + secret + suffix)[:12])
 	provider := M{
-		"type": "http", "url": origin + "/api/user/subscription?format=provider",
+		"type": "http", "url": origin + "/api/user/subscription?format=provider" + suffix,
 		"interval": 21600, "path": "./providers/" + name + ".yaml", "proxy": "DIRECT",
 		"header": M{"Authorization": []string{"Bearer " + secret}},
 	}

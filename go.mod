@@ -7,8 +7,11 @@ require (
 	github.com/gin-gonic/gin v1.13.0
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/pquerna/otp v1.5.0
+	github.com/shadowsocks/go-shadowsocks2 v0.1.5
 	golang.org/x/crypto v0.62.0
 )
+
+require github.com/riobard/go-bloom v0.0.0-20200614022211-cdc8013cb5b3 // indirect
 
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect

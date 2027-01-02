@@ -357,7 +357,7 @@ export function Reports({ s }: PageProps) {
   );
 }
 function supportsClient(n: NodeInfo) {
-  return ["0.5.0", "0.6.0"].includes(n.build);
+  return ["0.5.0", "0.6.0", "0.7.0"].includes(n.build);
 }
 export function health(n: NodeInfo) {
   if (n.revoked) return "revoked";
@@ -376,7 +376,14 @@ export function Network(props: PageProps) {
   const [term, setTerm] = useState("");
   const [mode, setMode] = useState("allLines");
   const rows = (props.s.nodes ?? []).filter((n) => {
-    const text = [n.name, n.region, n.carrier, n.group_name, n.build]
+    const text = [
+      n.name,
+      n.region,
+      n.carrier,
+      n.group_name,
+      n.shared_groups,
+      n.build,
+    ]
       .join(" ")
       .toLocaleLowerCase();
     if (!text.includes(term.trim().toLocaleLowerCase())) return false;
@@ -387,6 +394,8 @@ export function Network(props: PageProps) {
         return n.applied !== n.revision;
       case "backlog":
         return n.pending + n.backlog > 0;
+      case "multiOnly":
+        return n.build === "0.7.0";
       case "streamLegacy":
         return !supportsClient(n);
       default:
@@ -395,7 +404,7 @@ export function Network(props: PageProps) {
   });
 
   const { s, ask } = props;
-  const can = s.me![0].role !== "audit";
+  const can = ["owner", "tech"].includes(s.me![0].role);
   return (
     <>
       <Stats
@@ -426,6 +435,7 @@ export function Network(props: PageProps) {
               "syncPending",
               "backlog",
               "streamLegacy",
+              "multiOnly",
             ].map((k) => (
               <option key={k} value={k}>
                 {t(k)}
@@ -449,8 +459,18 @@ export function Network(props: PageProps) {
               {[
                 ["version", n.build || "—"],
                 [
+                  "groupAccess",
+                  [n.group_name, n.shared_groups].filter(Boolean).join(", "),
+                ],
+                [
                   "clientProfiles",
-                  t(supportsClient(n) ? "streamReady" : "streamLegacy"),
+                  t(
+                    n.build === "0.7.0"
+                      ? "multiReady"
+                      : supportsClient(n)
+                        ? "streamReady"
+                        : "streamLegacy",
+                  ),
                 ],
                 [
                   "probeSource",
@@ -494,6 +514,25 @@ export function Network(props: PageProps) {
               (!n.revoked ||
                 (s.integration && s.edgeHosts?.includes(n.name))) && (
                 <div className="actions">
+                  {!n.revoked && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "shareGroups",
+                          action: "shareGroups",
+                          hint: n.name + " · " + t("shareHelp"),
+                          data: { id: n.id, revision: n.revision },
+                          fields: [
+                            ["text", "shareList", n.shared_groups],
+                            pass,
+                          ],
+                        })
+                      }
+                    >
+                      {t("shareGroups")}
+                    </Button>
+                  )}
                   {!n.revoked && (
                     <Button
                       variant="outline"

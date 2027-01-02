@@ -75,7 +75,7 @@ func (r *request) snapshot() M {
 		}
 		d["trends"] = r.list("select node,date(slot) AS day,count(*) samples,count(*) filter(where online) online,count(*) filter(where reachable) reachable,count(reachable) observed from observations group by node,date(slot) order by 2 desc,1 limit 100")
 		d["alerts"] = r.list("select id,node,created,resolved from alerts order by id desc limit 100")
-		d["nodes"] = r.list(`select n.id,name,group_name,enrolled,maintenance,revoked,revision,applied,heartbeat,checked,reachable,running,n.last_error,n.region,n.carrier,n.priority,n.cost,n.rate,n.capacity,n.retired_at,n.build,n.port,n.latency,n.memory,n.cpu_ms,n.disk_free,n.backlog,n.probe_source,
+		d["nodes"] = r.list(`select n.id,name,group_name,shared_groups,enrolled,maintenance,revoked,revision,applied,heartbeat,checked,reachable,running,n.last_error,n.region,n.carrier,n.priority,n.cost,n.rate,n.capacity,n.retired_at,n.build,n.port,n.latency,n.memory,n.cpu_ms,n.disk_free,n.backlog,n.probe_source,
  (select coalesce(sum(raw_mib),0) from measured_usage where node=n.id and happened>=date_trunc('month',now())) as raw_mib,
  (select count(distinct uid) from transfers where node=n.id and completed>now()-interval '5 minutes') as recent,
  coalesce(heartbeat>now()-interval '45 seconds',false) fresh,coalesce(checked>now()-interval '45 seconds',false) observed,

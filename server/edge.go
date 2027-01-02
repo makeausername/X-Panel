@@ -25,7 +25,7 @@ func (r *request) localPort(offset int) int {
 func (r *request) claim(identity string, stream bool) M {
 	f := r.in
 	if stream {
-		valid(len(f.Token) == 32 && f.Device == 0 && f.Bytes >= 0)
+		valid(len(f.Token) > 0 && len(f.Token) <= 140 && f.Device == 0 && f.Bytes >= 0)
 	} else {
 		valid(f.Device > 0 && len(f.Token) == 64)
 	}
@@ -39,15 +39,18 @@ func (r *request) claim(identity string, stream bool) M {
 	valid(f.Bytes >= 0 && f.Bytes <= 1<<20)
 	var node, rate, capacity int64
 	var group string
-	allowed(r.row("select id,group_name,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
+	allowed(r.row("select id,concat_ws(',',group_name,nullif(shared_groups,'')),rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
-	if stream {
+	var transportKey string
+	if stream && len(f.Token) != 32 {
+		uid, f.Device, transportKey = r.transportAuth(f.Token, node)
+	} else if stream {
 		allowed(r.row("select a.id,d.id from accounts a join devices d on d.uid=a.id where d.stream_digest=$1 and d.feed_digest is not null and not a.suspended for update of a,d", hash(f.Token)).Scan(&uid, &f.Device) == nil)
 	} else {
 		allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
 	}
-	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and group_name=$2 and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
+	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and group_name=any(string_to_array($2,',')) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
 	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
 	room := (available - pending) / rate
@@ -55,6 +58,9 @@ func (r *request) claim(identity string, stream bool) M {
 		room = min(room, capacity*1048576-r.nodeLoad(node))
 	}
 	require(room > 0, 409, "limit")
+	if transportKey != "" {
+		return M{"token": transportKey}
+	}
 	prefix := "local-"
 	if stream {
 		if f.Bytes == 0 {
@@ -109,7 +115,7 @@ func (r *request) profile() M {
 	var port int
 	var name, group string
 	var ends time.Time
-	allowed(r.row("select n.port,n.name,s.ends,n.group_name from nodes n join measured_service s using(group_name) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
+	allowed(r.row("select n.port,n.name,s.ends,s.group_name from nodes n join measured_service s on (s.group_name=n.group_name or s.group_name=any(string_to_array(n.shared_groups,','))) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
 	r.requireEdge(group)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, f.Node) == 1, 409, "offline")
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", u) == 0)
@@ -139,6 +145,21 @@ func (r *request) manageNode() M {
 	allowed(r.can("tech"))
 	r.reauth()
 	switch r.action {
+	case "shareGroups":
+		var primary string
+		require(r.row("select group_name from nodes where id=$1 and revision=$2 and not revoked for update", f.ID, f.Revision).Scan(&primary) == nil, 409, "changed")
+		seen := map[string]bool{primary: true}
+		var names []string
+		if strings.TrimSpace(f.Text) != "" {
+			for _, v := range strings.Split(f.Text, ",") {
+				v = strings.TrimSpace(v)
+				valid(safeCode.MatchString(v) && !seen[v] && len(names) < 16)
+				seen[v] = true
+				names = append(names, v)
+			}
+			valid(r.count("select count(distinct group_name) from plans where group_name=any(string_to_array($1,','))", strings.Join(names, ",")) == int64(len(names)))
+		}
+		r.exec("update nodes set shared_groups=$1,revision=revision+1 where id=$2", strings.Join(names, ","), f.ID)
 	case "metadata":
 		valid(len(f.Region) <= 60 && len(f.Carrier) <= 80 && f.Rate >= 1 && f.Rate <= 10000 && f.Cost >= 0 && f.Cost <= 100000000 && f.Rank >= 0 && f.Rank <= 10000 && f.Capacity >= 0 && f.Capacity <= 1000000000 && f.Days >= 0 && f.Days <= 3650)
 		require(r.exec("update nodes set region=$1,carrier=$2,priority=$3,rate=$4,cost=$5,capacity=$6,retired_at=case when $7::int>0 then now()+$7*interval '1 day' end,revision=revision+1 where id=$8 and not revoked", f.Region, f.Carrier, f.Rank, f.Rate, f.Cost, f.Capacity, f.Days, f.ID) == 1, 409, "changed")

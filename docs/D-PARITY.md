@@ -1,4 +1,20 @@
-# D1 业务对照与验收边界 / Feature map
+# D1 / E1 业务对照与验收边界 / Feature map
+
+## E 兼容范围 / Compatibility
+
+| UIM 输出 | X-Panel 行为与验证范围 |
+| --- | --- |
+| json | v4 元数据、分向用量及可选节点。省略私人邮箱，分发地址需要认证请求头 |
+| clash、singbox | 对应 Mihomo 和 sing-box。可按协议与节点筛选。仅 Mihomo 动态文件内置六小时刷新 |
+| v2ray、v2rayjson | VLESS 链接集合及 JSON 出站配置。JSON 还支持 Trojan。结构检查不等于具体客户端导入 |
+| trojan | WebSocket 传输的 Trojan 分享文件，公网强制 TLS |
+| sip002、sip008、ss | SS 使用 AES-256-GCM 和 v2ray-plugin。依次为分享链接、带流量元数据的 JSON 和链接集合的 Base64。未带插件的旧客户端不兼容 |
+
+本机 Windows 组合已验证 Mihomo 1.19.36 的 VLESS 与 SS、sing-box 1.14.13 的 VLESS 与 Trojan。SS 与 Trojan 公网只开放 TLS 网关，WebSocket 路径由系统生成。只支持指定 TCP 域名，拒绝 IP 和 UDP。与 XNode d1976bc 的 Reality、Vision、原生传输仍有差异。套餐组使用显式授权，未按旧系统的数字等级自动继承。撤销共享后下一次授权重新检查分组。
+
+Each row describes an export path. Interoperability is limited to tested client and transport combinations. Do not distribute a private configuration or place its contents in logs. See [upgrade notes](INTEGRATION.md) and [contract](../contracts/e-v1.md).
+
+## D 基线与持续跟踪
 
 对照源为本机 UIM e239c5fd 的 Controllers、Services 和用户模板，XNode d1976bc 的 internal 目录。下表记录行为和差异。旧系统不参与构建或运行，专属硬件和客户数据不迁入。基线是 X-Panel 0cb5cfc。
 

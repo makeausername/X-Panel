@@ -531,7 +531,9 @@ function Admin(props: PageProps) {
                           action: "reconfigure",
                           data: { id: n.id },
                           fields: [["group", "group", n.group_name]],
-                          hint: n.name,
+                          hint:
+                            n.name +
+                            (n.shared_groups ? " · " + t("clearSharing") : ""),
                         })
                       }
                     >

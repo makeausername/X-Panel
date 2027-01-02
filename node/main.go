@@ -50,7 +50,7 @@ func syncOnce(path, key string) error {
 		known = agent.Inventory(s.Users)
 	}
 	cpu, free := resources(filepath.Dir(path))
-	build := "0.6.0"
+	build := "0.7.0"
 	if os.Getenv("XP_LINK") == "https" {
 		port = 443
 	}
@@ -150,7 +150,7 @@ func main() {
 	}
 	srv := http.Server{ReadTimeout: 15 * time.Second, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 16 * time.Second, IdleTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
-		if r.URL.Path == "/connect" {
+		if streamRoute(r.URL.Path) {
 			serveStream(w, r, dir, key, s)
 			return
 		}

@@ -222,6 +222,23 @@ for (const scope of ["user", "admin"]) {
       await page.reload();
       await expect(setup.locator(".setupGrid button")).toBeEnabled();
       expect(await retrieve()).toBe(first);
+      await setup.getByText("Protocol and server", { exact: true }).click();
+      await setup
+        .getByRole("combobox", { name: "Protocol", exact: true })
+        .selectOption("ss");
+      await setup
+        .getByRole("combobox", { name: "Server", exact: true })
+        .selectOption({ index: 1 });
+      const [scoped] = await Promise.all([
+        page.waitForEvent("download"),
+        setup.locator(".setupGrid button").click(),
+      ]);
+      try {
+        const profile = fs.readFileSync(await scoped.path(), "utf8");
+        expect(profile.includes("protocol=ss&node=")).toBe(true);
+      } finally {
+        await scoped.delete();
+      }
       await page.locator("nav button").filter({ hasText: "My wallet" }).click();
       await page.getByRole("button", { name: "Simulate top-up" }).click();
       await page.locator("[name=amount]").fill("10");

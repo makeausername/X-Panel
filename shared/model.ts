@@ -87,6 +87,7 @@ export interface NodeInfo {
   id: number;
   name: string;
   group_name: string;
+  shared_groups: string;
   maintenance: boolean;
   revoked: boolean;
   fresh: boolean;
@@ -207,6 +208,7 @@ export interface State {
   online?: { node: number; uid: number; device: number; seen: string }[];
   locations?: {
     stream?: boolean;
+    multi?: boolean;
     available: boolean;
     id: number;
     name: string;

@@ -143,16 +143,25 @@ const clientKinds = [
   "v2ray",
   "mihomo",
   "vless",
+  "v2rayjson",
+  "trojan",
+  "ss",
+  "sip002",
+  "sip008",
+  "json",
 ] as const;
 type ClientKind = (typeof clientKinds)[number];
-async function download(kind: ClientKind, secret: string) {
-  const response = await fetch("/api/user/subscription?format=" + kind, {
-    credentials: "omit",
-    redirect: "error",
-    cache: "no-store",
-    headers: { Authorization: "Bearer " + secret },
-    signal: AbortSignal.timeout(10000),
-  });
+async function download(kind: ClientKind, secret: string, suffix = "") {
+  const response = await fetch(
+    "/api/user/subscription?format=" + kind + suffix,
+    {
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + secret },
+      signal: AbortSignal.timeout(10000),
+    },
+  );
   if (
     !response.ok ||
     !response.headers.get("content-type")?.includes("application/octet-stream")
@@ -170,6 +179,12 @@ async function download(kind: ClientKind, secret: string) {
       mihomo: "yaml",
       "sing-box": "json",
       vless: "txt",
+      trojan: "txt",
+      ss: "txt",
+      sip002: "txt",
+      sip008: "json",
+      json: "json",
+      v2rayjson: "json",
     }[kind];
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -179,6 +194,8 @@ export function Connect({ s, ask, go }: PageProps) {
   const [client, pick] = useState<ClientKind>(
     os === "iOS" ? "sing-box" : "mihomo-live",
   );
+  const [protocol, setProtocol] = useState("vless");
+  const [server, setServer] = useState(0);
   const devices = s.devices ?? [];
   const [selected, select] = useState<number | undefined>();
   const device =
@@ -190,8 +207,28 @@ export function Connect({ s, ask, go }: PageProps) {
   const [busy, pending] = useState(false);
   const [saved, keep] = useState<Result>();
   if (!a) return null;
-  const available =
-    s.locations?.filter((n) => n.available && n.stream).length ?? 0;
+  const fixed =
+    client === "trojan"
+      ? "trojan"
+      : ["ss", "sip002", "sip008"].includes(client)
+        ? "ss"
+        : ["v2ray", "vless"].includes(client)
+          ? "vless"
+          : "";
+  const active = fixed || protocol;
+  const options = (s.locations ?? []).filter(
+    (n) => n.available && n.stream && (active === "vless" || n.multi),
+  );
+  const available = options.filter((n) => !server || n.id === server).length;
+  const suffix =
+    (active === "vless" ? "" : "&protocol=" + active) +
+    (server ? "&node=" + server : "");
+  function chooseClient(next: ClientKind) {
+    pick(next);
+    setProtocol("vless");
+    setServer(0);
+    show("");
+  }
   const create = !device && devices.length < a.devices;
   const replace = !!device?.issued && !device.reusable;
   const ok = available > 0 && !s.me?.[0].suspended && (create || !!device);
@@ -200,7 +237,7 @@ export function Connect({ s, ask, go }: PageProps) {
   async function save(secret: string) {
     pending(true);
     try {
-      await download(client, secret);
+      await download(client, secret, suffix);
       show("clientSaved");
     } catch {
       show("feedError");
@@ -273,15 +310,21 @@ export function Connect({ s, ask, go }: PageProps) {
             disabled={busy}
             value={client}
             onChange={(e) => {
-              pick(e.target.value as ClientKind);
-              show("");
+              chooseClient(e.target.value as ClientKind);
             }}
           >
-            {clientKinds.map((k) => (
+            {clientKinds.slice(0, 5).map((k) => (
               <option value={k} key={k}>
                 {t(k)}
               </option>
             ))}
+            <optgroup label={t("routeFormats")}>
+              {clientKinds.slice(5).map((k) => (
+                <option key={k} value={k}>
+                  {t(k)}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
         <Button disabled={!ok || busy} onClick={start}>
@@ -295,11 +338,65 @@ export function Connect({ s, ask, go }: PageProps) {
           )}
         </Button>
       </div>
+      <details className="advanced">
+        <summary>{t("protocolOptions")}</summary>
+        <div className="setupGrid">
+          <label>
+            <span>{t("connectionType")}</span>
+            <select
+              disabled={busy || !!fixed}
+              value={active}
+              onChange={(e) => {
+                setProtocol(e.target.value);
+                setServer(0);
+                show("");
+              }}
+            >
+              <option value="vless">{t("protocolDefault")}</option>
+              <option value="trojan">Trojan</option>
+              {client !== "v2rayjson" && (
+                <option value="ss">Shadowsocks</option>
+              )}
+            </select>
+          </label>
+          <label>
+            <span>{t("singleServer")}</span>
+            <select
+              disabled={busy}
+              value={server}
+              onChange={(e) => {
+                setServer(+e.target.value);
+                show("");
+              }}
+            >
+              <option value={0}>{t("availableSet")}</option>
+              {server > 0 && !available && (
+                <option value={server} disabled>
+                  {t("offline")}
+                </option>
+              )}
+              {options.map((n) => (
+                <option value={n.id} key={n.id}>
+                  {n.region || n.name} · {n.name} · {n.rate / 100}×
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {active === "ss" && <p className="setupHelp">{t("protocolSS")}</p>}
+      </details>
       {saved?.secret && saved.device === device?.id && saved.url && (
         <details className="advanced">
           <summary>{t("headerAddress")}</summary>
           <p>{t("feedHelp")}</p>
-          <Secret value={saved.url + "?format=auto"} />
+          <Secret
+            value={
+              saved.url +
+              "?format=" +
+              (client === "mihomo-live" ? "provider" : client) +
+              suffix
+            }
+          />
           <details>
             <summary>{t("showKey")}</summary>
             <Secret value={saved.secret} />

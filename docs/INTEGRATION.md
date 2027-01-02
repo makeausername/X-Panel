@@ -1,4 +1,14 @@
-# C4–C11 · 隔离测试 / Integration lab
+# C4–E6 · 隔离测试 / Integration lab
+
+## E 升级 / E upgrade
+
+保留原镜像和身份，先测试还原，再升级面板与探针，最后更新节点及其配套网关。迁移 012 增加共享组列，初始为空，升级需短暂表锁。本机备份格式 8，旧快照按原列恢复再迁移。更新主组会清除共享组，重新授权前逐一核对。回退前取消共享并确认同步、等待回执排空，保留新列及新增记录。降级节点前提醒受影响用户改下 VLESS 文件。
+
+选择客户端，在“协议与节点”中按需选择，默认 VLESS 和全部可用节点。多协议需要 0.7.0 节点和可重下的设备配置。SS 客户端必须支持 v2ray-plugin 的 WebSocket 模式，关闭多路复用。旧设备需显式换发。使用 HTTPS 网关，保持目标清单。不要将下载的私有文件上传到在线转换器。
+
+Keep the previous images and identity. Restore a copy before updating the panel, probe, then the node and its gateway together. Migration 012 adds an empty sharing list and briefly locks nodes. Local backup v8 restores earlier layouts before migrating. Clear grants, wait for synchronization and drain receipts before downgrade. Preserve all ledger entries and use VLESS on earlier nodes.
+
+Choose an app, then optionally a protocol and server. Multi-protocol support requires node 0.7.0 and a reusable device profile. For SS use v2ray-plugin in WebSocket mode with multiplexing off. Keep the designated TLS targets. Never upload downloaded profiles to a public converter.
 
 中文版与 English · [API](../contracts/integration.md) · [C3](STAGING.md)
 

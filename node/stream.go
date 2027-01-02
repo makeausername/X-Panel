@@ -96,7 +96,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, dir, key string, s *sna
 		ws.PayloadType = websocket.BinaryFrame
 		ws.MaxPayloadBytes = 1 << 20
 		_ = ws.SetDeadline(time.Now().Add(8 * time.Second))
-		token, host, port, err := streamRequest(ws)
+		client, token, host, port, err := openClient(ws, r.URL.Path, key)
 		if err != nil {
 			return
 		}
@@ -114,8 +114,10 @@ func serveStream(w http.ResponseWriter, r *http.Request, dir, key string, s *sna
 			return
 		}
 		defer upstream.Close()
-		if _, err = ws.Write([]byte{0, 0}); err != nil {
-			return
+		if r.URL.Path == "/connect" {
+			if _, err = ws.Write([]byte{0, 0}); err != nil {
+				return
+			}
 		}
 		_ = ws.SetDeadline(time.Time{})
 		done := make(chan struct{}, 2)
@@ -123,8 +125,8 @@ func serveStream(w http.ResponseWriter, r *http.Request, dir, key string, s *sna
 			transferStream(ctx, dst, src, dir, key, token, direction)
 			done <- struct{}{}
 		}
-		go copyOne(ws, upstream, "download")
-		go copyOne(upstream, ws, "upload")
+		go copyOne(client, upstream, "download")
+		go copyOne(upstream, client, "upload")
 		<-done
 		cancel()
 		_ = ws.SetDeadline(time.Now())

@@ -52,6 +52,9 @@ var streamSchema string
 //go:embed migrations/011_downloads.sql
 var downloadSchema string
 
+//go:embed migrations/012_groups.sql
+var groupSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 

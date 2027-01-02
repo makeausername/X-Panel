@@ -8,7 +8,7 @@
 https://{$XP_EDGE_HOST} {
  header -Server
  @stream {
-  path /connect
+  path /connect /trojan/* /ss/*
   method GET
   header Upgrade websocket
  }

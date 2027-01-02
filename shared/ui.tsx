@@ -295,6 +295,7 @@ export function Fields({ fields }: { fields: Field[] }) {
                       : "off"
               }
               required={
+                label !== "shareList" &&
                 ![
                   "coupon",
                   "link",
@@ -310,7 +311,7 @@ export function Fields({ fields }: { fields: Field[] }) {
                   "headlineEn",
                 ].includes(name)
               }
-              maxLength={255}
+              maxLength={label === "shareList" ? 655 : 255}
             />
           )}
         </label>

@@ -141,6 +141,58 @@ export async function verifyStreams({ feed, user, eventually, device }) {
     Buffer.from(await read("v2ray"), "base64").toString() === links.trimEnd(),
   );
   await read("auto&key=x", 403);
+  for (const opt of [
+    "ss&protocol=vless",
+    "auto&node=-1",
+    "mihomo&node=01",
+    "mihomo&node=1&node=2",
+    "v2rayjson&protocol=ss",
+    "mihomo&protocol=other",
+  ])
+    await read(opt, 403);
+  await read("sing-box&node=2147483647", 409);
+  const trojan = await read("sing-box&protocol=trojan"),
+    ss = await read("mihomo&protocol=ss");
+  const inventory = JSON.parse(await read("json"));
+  assert.equal(inventory.version, 4);
+  assert.equal(
+    inventory.used_upload_traffic + inventory.used_download_traffic,
+    inventory.bytes_used,
+  );
+  assert.equal(
+    inventory.bytes_remaining + inventory.bytes_used,
+    inventory.total_traffic,
+  );
+  assert.ok(!JSON.stringify(inventory.sub_url).includes(feed.secret));
+  const only = await read("mihomo-live&protocol=ss&node=" + feed.nodes[0].id);
+  assert.ok(
+    only.includes("format=provider&protocol=ss&node=" + feed.nodes[0].id),
+  );
+  assert.ok(
+    inventory.servers.length > 0 && inventory.servers[0].protocol === "vless",
+  );
+  assert.ok(
+    JSON.parse(await read("v2rayjson")).outbounds[0].protocol === "vless",
+  );
+  assert.ok(JSON.parse(trojan).outbounds[1].type === "trojan");
+  assert.ok((await read("trojan")).startsWith("trojan://"));
+  const ssList = JSON.parse(await read("sip008"));
+  assert.equal(ssList.bytes_remaining, inventory.bytes_remaining);
+  assert.ok(
+    ssList.servers[0].plugin === "v2ray-plugin" &&
+      ssList.servers[0].method === "aes-256-gcm",
+  );
+  assert.ok((await read("sip002")).startsWith("ss://"));
+  assert.ok(
+    Buffer.from(await read("ss"), "base64")
+      .toString()
+      .startsWith("ss://"),
+  );
+  for (const doc of [trojan, ss, JSON.stringify(ssList)])
+    assert.ok(!doc.includes(feed.secret));
+  console.log(
+    "PASS format selection, protocol filters, provider scope, SS and Trojan exports",
+  );
   const config = JSON.parse(sing),
     v = config.outbounds.find((x) => x.type === "vless");
   assert.ok(
@@ -163,6 +215,8 @@ export async function verifyStreams({ feed, user, eventually, device }) {
     [process.env.XP_MIHOMO, "mihomo", yaml],
     [process.env.XP_MIHOMO, "mihomo", live],
     [process.env.XP_SINGBOX, "sing-box", sing],
+    [process.env.XP_SINGBOX, "sing-box", trojan],
+    [process.env.XP_MIHOMO, "mihomo", ss],
   ]) {
     if (exe) bytes += message.length + (await runCore(exe, kind, text));
   }
@@ -191,6 +245,18 @@ export async function verifyStreams({ feed, user, eventually, device }) {
     });
     return { status: r.status, ...(await r.json()) };
   }
+  const label = JSON.parse(trojan)
+    .outbounds[1].transport.path.split("/")
+    .at(-1);
+  assert.equal(
+    (await sync("stream", { token: "trojan:" + label + ":" + "0".repeat(56) }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await sync("stream", { token: "setup:" + label + "x:" })).status,
+    403,
+  );
   const before = await user();
   const rate = before.usage[0].rate;
   const free = Math.round(
