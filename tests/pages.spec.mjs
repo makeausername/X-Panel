@@ -213,9 +213,35 @@ for (const scope of ["user", "admin"]) {
     } else {
       await page.locator("nav button").first().click();
       const setup = page.locator("#setupStart");
-      await expect(setup.locator(".setupGrid button")).toBeEnabled();
+      await setup.locator("[data-import=download]").waitFor();
+      if (
+        (await setup.locator("[data-import=download]").isDisabled()) &&
+        (await setup.locator("[data-slot=existing]").isVisible())
+      )
+        await setup.locator("[data-slot=existing]").selectOption({ index: 1 });
+      await expect(setup.locator("[data-import=download]")).toBeEnabled();
+      const choices = setup.locator(".connectionChoices select");
+      const os = choices.first(),
+        app = choices.last();
+      await expect(choices).toHaveCount(2);
+      await expect(os).toHaveValue(/^(Windows|Linux|macOS)$/);
+      const detected = await os.inputValue();
+      for (const [system, client] of [
+        ["iOS", "sing-box"],
+        ["Android", "mihomo-live"],
+        ["Router", "mihomo-live"],
+        [detected, "mihomo-live"],
+      ]) {
+        await os.selectOption(system);
+        await expect(app).toHaveValue(client);
+        await expect(setup.locator("[data-import=open]")).toHaveCount(
+          system === "Router" ? 0 : 1,
+        );
+      }
+      if (await setup.locator("[data-import=download]").isDisabled())
+        await setup.locator("[data-slot=existing]").selectOption({ index: 1 });
       const retrieve = async () => {
-        await setup.locator(".setupGrid button").click();
+        await setup.locator("[data-import=download]").click();
         await page
           .locator("[role=dialog] [name=password]")
           .fill(login.password);
@@ -237,8 +263,72 @@ for (const scope of ["user", "admin"]) {
         }
       };
       const first = await retrieve();
+      // Inspect the handoff without actually opening an external application.
+      await page.evaluate(() => {
+        const click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          if (this.protocol === "clash:") {
+            const uri = new URL(this.href);
+            window.validApp =
+              uri.host === "install-config" &&
+              uri.searchParams
+                .get("url")
+                .startsWith(location.origin + "/api/user/import/");
+            return;
+          }
+          click.call(this);
+        };
+      });
+      await setup.locator("[data-import=open]").click();
+      expect(await page.evaluate(() => window.validApp)).toBe(true);
+      await expect(setup.locator('a[href^="clash:"]')).toHaveCount(1);
+
+      await setup.locator("[data-import=qr]").click();
+      const image = setup.locator(".importQR img");
+      await expect(image).toBeVisible();
+      expect(
+        await image.evaluate(async (img) => {
+          await img.decode();
+          return img.naturalWidth >= 160;
+        }),
+      ).toBe(true);
+      // Verify clipboard semantics without exposing a private URL to the OS.
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (x) => {
+              window.correctImport =
+                x.startsWith(location.origin + "/api/user/import/") &&
+                !x.includes("?");
+            },
+          },
+          configurable: true,
+        }),
+      );
+      await setup.locator("[data-import=copy]").click();
+      expect(await page.evaluate(() => window.correctImport)).toBe(true);
+      expect(
+        await page.evaluate(
+          () => !JSON.stringify(localStorage).includes("/api/user/import/"),
+        ),
+      ).toBe(true);
+      await expect(image).toHaveCount(0);
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          value: undefined,
+          configurable: true,
+        }),
+      );
+      await setup.locator("[data-import=copy]").click();
+      await expect(setup.locator("input[readonly]")).toHaveCount(1);
       await page.reload();
-      await expect(setup.locator(".setupGrid button")).toBeEnabled();
+      await setup.locator("[data-import=download]").waitFor();
+      if (
+        (await setup.locator("[data-import=download]").isDisabled()) &&
+        (await setup.locator("[data-slot=existing]").isVisible())
+      )
+        await setup.locator("[data-slot=existing]").selectOption({ index: 1 });
+      await expect(setup.locator("[data-import=download]")).toBeEnabled();
       expect(await retrieve()).toBe(first);
       await setup.getByText("Protocol and server", { exact: true }).click();
       const transport = setup.getByRole("combobox", {
@@ -249,7 +339,7 @@ for (const scope of ["user", "admin"]) {
         await transport.selectOption("vision");
         const [native] = await Promise.all([
           page.waitForEvent("download"),
-          setup.locator(".setupGrid button").click(),
+          setup.locator("[data-import=download]").click(),
         ]);
         try {
           const body = fs.readFileSync(await native.path(), "utf8");
@@ -264,7 +354,7 @@ for (const scope of ["user", "admin"]) {
         .selectOption({ index: 1 });
       const [scoped] = await Promise.all([
         page.waitForEvent("download"),
-        setup.locator(".setupGrid button").click(),
+        setup.locator("[data-import=download]").click(),
       ]);
       try {
         const profile = fs.readFileSync(await scoped.path(), "utf8");

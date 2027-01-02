@@ -365,6 +365,7 @@ try {
       "PASS month-end, overdue reservation, finance evidence and conflict",
     );
   }
+  await checkImports({ user, password, parent, parentPW, device, feed });
   const replay = await verifyStreams({
     feed,
     user,
@@ -443,4 +444,106 @@ try {
 } finally {
   await rules();
   await setPolicy();
+}
+
+// Fixture only. Never write an import URL, QR payload or file body to logs.
+async function checkImports({
+  user,
+  password,
+  parent,
+  parentPW,
+  device,
+  feed,
+}) {
+  const key = randomUUID().replaceAll("-", "");
+  const args = {
+    platform: "Android",
+    kind: "mihomo-live",
+    transport: "vless",
+    password,
+    key,
+  };
+  const issue = (v = {}, status = 200) =>
+    user("prepareImport", { ...args, ...v }, status);
+  await issue({ password: randomUUID() }, 403);
+  await issue({ platform: "other" }, 400);
+  await issue({ device, accepted: true, password: "" }, 403);
+  await issue({ kind: "provider" }, 400);
+  const a = await issue();
+  assert.ok(
+    a.device !== device &&
+      a.url.startsWith(base + "/api/user/import/") &&
+      a.qr.startsWith("iVBOR") &&
+      !a.secret &&
+      !a.token &&
+      a.ttl === 600,
+  );
+  const read = async (url, status = 200) => {
+    const r = await fetch(url, { redirect: "error" });
+    assert.equal(r.status, status);
+    assert.ok(r.headers.get("cache-control").includes("no-store"));
+    return r.text();
+  };
+  const live = await read(a.url);
+  assert.ok(
+    live.includes("proxy-providers:") &&
+      live.includes("Authorization:") &&
+      !live.includes(feed.secret),
+  );
+  await read(a.url + "?format=json", 403);
+  await parent(
+    "prepareImport",
+    { ...args, password: parentPW, device: a.device },
+    403,
+  );
+  const b = await issue({ kind: "sing-box" });
+  assert.equal(b.device, a.device);
+  await read(a.url, 403);
+  assert.ok(JSON.parse(await read(b.url)).outbounds.length > 0);
+  const c = await issue({
+    accepted: true,
+    device: a.device,
+    password: "",
+    kind: "v2ray",
+  });
+  assert.ok(
+    Buffer.from(await read(c.url), "base64")
+      .toString()
+      .includes("vless://"),
+  );
+  const { Client } = await import("pg");
+  const db = new Client({
+    host: "127.0.0.1",
+    port: 55835,
+    user: "xpanel",
+    database: "postgres",
+    password: readFileSync(dir + "pg.txt", "utf8").trim(),
+  });
+  await db.connect();
+  try {
+    assert.equal(
+      (
+        await db.query(
+          "update devices set import_until=now()-interval '1 second',verified_until=now()-interval '1 second' where id=$1 and uid=$2",
+          [a.device, (await user()).me[0].id],
+        )
+      ).rowCount,
+      1,
+    );
+  } finally {
+    await db.end();
+  }
+  await read(c.url, 403);
+  await issue({ accepted: true, device: a.device, password: "" }, 403);
+  const other = await issue({ platform: "iOS" });
+  assert.notEqual(other.device, a.device);
+  await issue({ platform: "Router" }, 409);
+  await user("revokeDevice", { device: other.device, password });
+  await read(other.url, 403);
+  await user("remove", { id: other.device });
+  await user("remove", { id: a.device });
+  assert.equal((await user()).devices.length, 1);
+  console.log(
+    "PASS browser enrollment, platform separation, ticket scope, QR, auth expiry, quota and revocation",
+  );
 }

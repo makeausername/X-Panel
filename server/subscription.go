@@ -37,6 +37,9 @@ func (r *request) downloadKey(uid, device int64, nonce string) string {
 }
 func (r *request) issueFeed() M {
 	r.reauth()
+	return r.deviceFeed()
+}
+func (r *request) deviceFeed() M {
 	valid(r.in.Kind == "" || r.in.Kind == "resume")
 	u, device := r.me.ID, r.in.Device
 	if device == 0 {
@@ -113,7 +116,7 @@ func (r *request) readFeed(secret string) M {
 	}
 	check(rows.Err())
 	require(len(nodes) > 0, 409, "offline")
-	if r.action == "feed" {
+	if r.action == "feed" || r.action == "prepareImport" {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'feed')", uid, nodes[0]["id"])
 	}
 	var brand, mode string

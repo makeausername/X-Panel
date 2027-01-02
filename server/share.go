@@ -29,6 +29,10 @@ func (r *request) shareQR(kind string) {
 	default:
 		allowed(false)
 	}
+	r.c.Header("Cache-Control", "private, no-store")
+	r.c.Data(200, "image/png", qrImage(dest))
+}
+func qrImage(dest string) []byte {
 	matrix, err := qr.Encode(dest, qr.M, qr.Auto)
 	check(err)
 	n := matrix.Bounds().Dx()
@@ -41,6 +45,5 @@ func (r *request) shareQR(kind string) {
 	draw.Draw(img, img.Bounds().Inset(4*scale), q, image.Point{}, draw.Src)
 	var buf bytes.Buffer
 	check(png.Encode(&buf, img))
-	r.c.Header("Cache-Control", "private, no-store")
-	r.c.Data(200, "image/png", buf.Bytes())
+	return buf.Bytes()
 }

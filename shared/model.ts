@@ -436,6 +436,9 @@ export interface State {
 }
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
+  qr?: string;
+  ready?: boolean;
+  ttl?: number;
   amount?: number;
   credit?: number;
   url?: string;

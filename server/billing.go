@@ -29,6 +29,8 @@ func (r *request) userCommand() M {
 	case "revokeDevice":
 		r.reauth()
 		require(r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+	case "prepareImport":
+		return r.prepareImport()
 	case "feed":
 		return r.issueFeed()
 	case "profile":

@@ -1,11 +1,7 @@
+import { Connect, platform, type ClientKind } from "./connect";
+export { Connect };
 import { useState } from "react";
-import {
-  ArrowDownToLine,
-  TabletSmartphone,
-  Laptop,
-  QrCode,
-  CircleCheck,
-} from "lucide-react";
+
 import {
   Button,
   Panel,
@@ -19,10 +15,9 @@ import {
   amount,
   money,
   Secret,
-  lang,
 } from "../shared/ui";
 import { Records } from "../shared/operations";
-import type { PageProps, Result, Field } from "../shared/model";
+import type { PageProps, Result } from "../shared/model";
 export function WalletPage({ s, ask }: PageProps) {
   return (
     <>
@@ -84,16 +79,9 @@ export function WalletPage({ s, ask }: PageProps) {
     </>
   );
 }
-function platform() {
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad/.test(ua)) return "iOS";
-  if (/Android/.test(ua)) return "Android";
-  if (/Mac/.test(ua)) return "macOS";
-  if (/Linux/.test(ua)) return "Linux";
-  return "Windows";
-}
+
 export function Clients({ s, go }: PageProps) {
-  const [os, select] = useState(platform);
+  const [os, select] = useState<string>(platform);
   const assets = s.assets.filter((x) => x.platform === os);
   return (
     <Panel
@@ -137,20 +125,7 @@ export function Clients({ s, go }: PageProps) {
     </Panel>
   );
 }
-const clientKinds = [
-  "mihomo-live",
-  "sing-box",
-  "v2ray",
-  "mihomo",
-  "vless",
-  "v2rayjson",
-  "trojan",
-  "ss",
-  "sip002",
-  "sip008",
-  "json",
-] as const;
-type ClientKind = (typeof clientKinds)[number];
+
 async function download(
   kind: ClientKind,
   secret: string,
@@ -204,299 +179,6 @@ async function download(
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return new File([blob], a.download, { type: blob.type });
-}
-export function Connect({ s, ask, go }: PageProps) {
-  const os = platform();
-  const [client, pick] = useState<ClientKind>(
-    os === "iOS" ? "sing-box" : "mihomo-live",
-  );
-  const [protocol, setProtocol] = useState("vless");
-  const [server, setServer] = useState(0);
-  const devices = s.devices ?? [];
-  const [selected, select] = useState<number | undefined>();
-  const device =
-    selected === undefined
-      ? devices[0]
-      : devices.find((x) => x.id === selected);
-  const a = s.services?.[0];
-  const [status, show] = useState("");
-  const [busy, pending] = useState(false);
-  const [saved, keep] = useState<Result>();
-  const [portable, offer] = useState<{
-    file: File;
-    device?: number;
-    kind: string;
-  }>();
-  if (!a) return null;
-  const fixed =
-    client === "trojan"
-      ? "trojan"
-      : ["ss", "sip002", "sip008"].includes(client)
-        ? "ss"
-        : "";
-  const vlessOnly = ["v2ray", "vless"].includes(client);
-  const native = ["vision", "reality"].includes(protocol);
-  const showNative =
-    native || s.locations?.some((n) => n.native_enabled && n.available);
-  const active = fixed || protocol;
-  const options = (s.locations ?? []).filter(
-    (n) =>
-      n.available &&
-      n.stream &&
-      (!native || n.native_enabled) &&
-      (active === "vless" || n.multi),
-  );
-  const available = options.filter((n) => !server || n.id === server).length;
-  const suffix =
-    (active === "vless" ? "" : "&protocol=" + active) +
-    (server ? "&node=" + server : "");
-  function chooseClient(next: ClientKind) {
-    pick(next);
-    setProtocol("vless");
-    setServer(0);
-    show("");
-  }
-  const create = !device && devices.length < a.devices;
-  const replace = !!device?.issued && !device.reusable;
-  const ok = available > 0 && !s.me?.[0].suspended && (create || !!device);
-  const Icon = ["Android", "iOS"].includes(os) ? TabletSmartphone : Laptop;
-  const field: Field = ["name", "device", os];
-  async function save(secret: string) {
-    pending(true);
-    try {
-      offer(undefined);
-      const file = await download(client, secret, suffix);
-      if (file && navigator.canShare?.({ files: [file] }))
-        offer({ file, device: device?.id, kind: client + suffix });
-      show("clientSaved");
-    } catch {
-      show("feedError");
-    } finally {
-      pending(false);
-    }
-  }
-  function start() {
-    if (saved?.secret && saved.device === device?.id) {
-      void save(saved.secret);
-      return;
-    }
-    ask({
-      title: replace ? "replaceProfile" : "downloadSetup",
-      action: "feed",
-      hint: replace
-        ? t("deviceWarning")
-        : t(device?.reusable ? "existingProfile" : "firstSetup"),
-      fields: create ? [field, pass] : [pass],
-      data: { device: device?.id ?? 0, kind: device?.reusable ? "resume" : "" },
-      after: (v) => {
-        select(v.device);
-        keep(v);
-        if (v.secret) void save(v.secret);
-      },
-    });
-  }
-  return (
-    <Panel
-      title="connectNow"
-      tools={
-        <Button variant="ghost" onClick={() => go("guide")}>
-          {t("clients")}
-        </Button>
-      }
-    >
-      <div className="setupGrid">
-        <label>
-          <span>
-            <Icon size={17} />
-            {t("device")}
-          </span>
-          <select
-            disabled={busy}
-            value={device?.id ?? 0}
-            onChange={(e) => {
-              select(+e.target.value);
-              keep(undefined);
-              show("");
-            }}
-          >
-            {devices.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-              </option>
-            ))}
-            {devices.length < a.devices && (
-              <option value={0}>
-                {t("addHere")} · {os}
-              </option>
-            )}
-          </select>
-        </label>
-        <label>
-          <span>
-            <Laptop size={17} />
-            {t("chooseApp")}
-          </span>
-          <select
-            disabled={busy}
-            value={client}
-            onChange={(e) => {
-              chooseClient(e.target.value as ClientKind);
-            }}
-          >
-            {clientKinds.slice(0, 5).map((k) => (
-              <option value={k} key={k}>
-                {t(k)}
-              </option>
-            ))}
-            <optgroup label={t("routeFormats")}>
-              {clientKinds.slice(5).map((k) => (
-                <option key={k} value={k}>
-                  {t(k)}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-        <Button disabled={!ok || busy} onClick={start}>
-          <ArrowDownToLine />
-          {t(
-            busy
-              ? "loading"
-              : replace && saved?.device !== device?.id
-                ? "replaceProfile"
-                : "downloadSetup",
-          )}
-        </Button>
-      </div>
-      {portable &&
-        device?.linked &&
-        portable.device === device.id &&
-        portable.kind === client + suffix &&
-        status === "clientSaved" && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              void navigator.share({ files: [portable.file] }).catch((e) => {
-                if (e.name !== "AbortError") show("shareFallback");
-              });
-            }}
-          >
-            {t("openWith")}
-          </Button>
-        )}
-      <details className="advanced">
-        <summary>{t("protocolOptions")}</summary>
-        <div className="setupGrid">
-          <label>
-            <span>{t("connectionType")}</span>
-            <select
-              disabled={busy || !!fixed}
-              value={active}
-              onChange={(e) => {
-                setProtocol(e.target.value);
-                setServer(0);
-                show("");
-              }}
-            >
-              <option value="vless">{t("protocolDefault")}</option>
-              {showNative && !fixed && (
-                <>
-                  <option value="vision">TCP · REALITY + Vision</option>
-                  <option value="reality">TCP · REALITY</option>
-                </>
-              )}
-              {!vlessOnly && <option value="trojan">Trojan</option>}
-              {!vlessOnly && client !== "v2rayjson" && (
-                <option value="ss">Shadowsocks</option>
-              )}
-            </select>
-          </label>
-          <label>
-            <span>{t("singleServer")}</span>
-            <select
-              disabled={busy}
-              value={server}
-              onChange={(e) => {
-                setServer(+e.target.value);
-                show("");
-              }}
-            >
-              <option value={0}>{t("availableSet")}</option>
-              {server > 0 && !available && (
-                <option value={server} disabled>
-                  {t("offline")}
-                </option>
-              )}
-              {options.map((n) => (
-                <option value={n.id} key={n.id}>
-                  {bilingual(n.display_name, n.display_en) ||
-                    n.region ||
-                    n.name}{" "}
-                  · {n.name} · {n.rate / 100}×
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {native && (
-          <p className="setupHelp">{t(busy ? "nativeWait" : "nativeHelp")}</p>
-        )}
-        {active === "ss" && <p className="setupHelp">{t("protocolSS")}</p>}
-      </details>
-      {saved?.secret && saved.device === device?.id && saved.url && (
-        <details className="advanced">
-          <summary>{t("headerAddress")}</summary>
-          <p>{t("feedHelp")}</p>
-          <Secret
-            value={
-              saved.url +
-              "?format=" +
-              (client === "mihomo-live" ? "provider" : client) +
-              suffix
-            }
-          />
-          <details>
-            <summary>{t("showKey")}</summary>
-            <Secret value={saved.secret} />
-          </details>
-        </details>
-      )}
-      <p className="setupHelp">
-        {!available
-          ? t("clientPending")
-          : t(client === "mihomo-live" ? "autoGuide" : "fileGuide")}
-      </p>
-      {status && (
-        <p role="status" className="setupHelp">
-          {status === "clientSaved" && <CircleCheck size={16} />}
-          {t(status)}
-        </p>
-      )}
-      <div className="actions">
-        <Button variant="outline" onClick={() => go("devices")}>
-          {t("devices")}
-        </Button>
-        <Button variant="ghost" onClick={() => go("subscriptions")}>
-          {t("lineList")}
-        </Button>
-      </div>
-      <details className="advanced">
-        <summary>
-          <QrCode size={16} />
-          {t("otherPhone")}
-        </summary>
-        <p>{t("scanHelp")}</p>
-        <img
-          loading="lazy"
-          className="shareCode"
-          width="192"
-          height="192"
-          alt={t("otherPhone")}
-          src={"/api/user/state?qr=connect&lang=" + lang()}
-        />
-      </details>
-    </Panel>
-  );
 }
 export function Subscriptions(props: PageProps) {
   const { s, ask, go } = props;

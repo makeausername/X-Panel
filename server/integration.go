@@ -13,7 +13,7 @@ func integrationAction(area, action string) bool {
 	}
 	if area == "user" {
 		switch action {
-		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "claimDays", "revokeDevice", "redeem", "checkin", "quote", "deposit", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
+		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "prepareImport", "rotateInvite", "claimDays", "revokeDevice", "redeem", "checkin", "quote", "deposit", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
 			return true
 		}
 	}
@@ -79,7 +79,7 @@ func (r *request) requireEdge(group string, level int32) {
 }
 
 const integrationGrants = `
-GRANT UPDATE(profile_digest,feed_digest,issued,stream_digest,feed_nonce) ON devices TO xp_runtime;
+GRANT UPDATE(verified_until,import_session,auto_scope,import_digest,import_feed,import_options,import_until,profile_digest,feed_digest,issued,stream_digest,feed_nonce) ON devices TO xp_runtime;
 GRANT INSERT,UPDATE ON referral_days TO xp_runtime;
 GRANT INSERT ON mailbox,plans,coupons,orders,ledger,periods,devices,credentials,tickets,replies,nodes,usage_batches,reminders,observations,articles,alerts,wallet_ops,gift_cards,refund_cases,transfers,accesses,incidents,outbox,assets TO xp_runtime;
 GRANT UPDATE ON accounts,settings,plans,coupons,orders,periods,credentials,tickets,nodes,articles,alerts,gift_cards,refund_cases,transfers,incidents,tasks,outbox,assets TO xp_runtime;
