@@ -110,18 +110,37 @@ async function runCore(exe, kind, text) {
 }
 
 export async function verifyStreams({ feed, user, eventually, device }) {
-  const read = async (format, status = 200) => {
+  const read = async (format, status = 200, ua = "XP") => {
     const res = await fetch(feed.url + "?format=" + format, {
-      headers: { Authorization: "Bearer " + feed.secret },
+      headers: { Authorization: "Bearer " + feed.secret, "User-Agent": ua },
     });
     assert.equal(res.status, status, "format " + format);
     assert.ok(res.headers.get("cache-control").includes("no-store"));
+    if (status === 200) {
+      const info = res.headers.get("subscription-userinfo");
+      assert.match(info, /^upload=\d+; download=\d+; total=\d+; expire=\d+$/);
+      assert.equal(res.headers.get("profile-update-interval"), "6");
+    }
     return res.text();
   };
   await read("invalid", 403);
   const sing = await read("sing-box"),
     yaml = await read("mihomo"),
     links = await read("vless");
+  const live = await read("mihomo-live"),
+    provider = await read("provider");
+  assert.ok(
+    live.includes("proxy-providers:") &&
+      live.includes("Bearer " + feed.secret) &&
+      !live.includes("?token="),
+  );
+  assert.ok(!provider.includes(feed.secret) && provider.includes("proxies:"));
+  assert.ok((await read("auto", 200, "Clash")) === yaml);
+  assert.ok((await read("auto", 200, "sing-box")) === sing);
+  assert.ok(
+    Buffer.from(await read("v2ray"), "base64").toString() === links.trimEnd(),
+  );
+  await read("auto&key=x", 403);
   const config = JSON.parse(sing),
     v = config.outbounds.find((x) => x.type === "vless");
   assert.ok(
@@ -142,6 +161,7 @@ export async function verifyStreams({ feed, user, eventually, device }) {
   let bytes = raw.length - 2 + message.length;
   for (const [exe, kind, text] of [
     [process.env.XP_MIHOMO, "mihomo", yaml],
+    [process.env.XP_MIHOMO, "mihomo", live],
     [process.env.XP_SINGBOX, "sing-box", sing],
   ]) {
     if (exe) bytes += message.length + (await runCore(exe, kind, text));

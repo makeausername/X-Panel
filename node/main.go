@@ -50,7 +50,7 @@ func syncOnce(path, key string) error {
 		known = agent.Inventory(s.Users)
 	}
 	cpu, free := resources(filepath.Dir(path))
-	build := "0.5.0"
+	build := "0.6.0"
 	if os.Getenv("XP_LINK") == "https" {
 		port = 443
 	}

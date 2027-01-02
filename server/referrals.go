@@ -47,6 +47,9 @@ func (r *request) referralState(d M) {
 	var code string
 	check(r.row("select coalesce(invite_code,'') from accounts where id=$1", u).Scan(&code))
 	d["inviteCode"] = code
+	d["referralDays"] = r.list(`select date(a.created at time zone s.timezone) as day,count(*) as joined,
+    count(*) filter(where exists(select 1 from orders o where o.uid=a.id and o.status='paid' and o.amount>0 and o.kind='subscription')) as converted
+    from accounts a cross join settings s where a.invited_by=$1 group by 1 order by 1 desc limit 31`, u)
 	d["conversions"] = r.count("select count(*) from accounts a where a.invited_by=$1 and exists(select 1 from orders o where o.uid=a.id and o.kind='subscription' and o.amount>0 and o.status='paid')", u)
 	d["rewardTotals"] = r.list("select currency,sum(amount) total from ledger where uid=$1 and kind in ('reward','revoke') group by currency", u)
 	d["dayCredits"] = r.list("select sum(days) total, applied is not null as redeemed from referral_days where inviter=$1 and not revoked group by 2", u)

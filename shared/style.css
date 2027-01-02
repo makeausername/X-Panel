@@ -962,3 +962,34 @@ progress::-webkit-progress-value {
     display: block;
   }
 }
+
+.setupGrid {
+ display:grid;
+ grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) auto;
+ align-items:end;
+ gap:14px;
+}
+.setupGrid label { min-width:0; display:grid; gap:8px }
+.setupGrid label span, .setupHelp, .advanced summary {display:flex;align-items:center;gap:8px}
+.setupGrid select {min-width:0;width:100%;text-overflow:ellipsis}
+.setupGrid svg,.advanced svg {color:var(--accent); flex-shrink:0}
+.setupGrid button svg {color:inherit}
+.setupHelp {font-size:14px; color:var(--muted);line-height:1.65}
+.advanced { margin-top:16px; border-top:1px solid var(--line);padding-top:12px;min-width:0 }
+.advanced summary {cursor:pointer;font-weight:600;color:var(--accent);padding-block:6px}
+.advanced summary::after {content:"+";margin-left:auto}
+.advanced[open] summary::after {content:"−"}
+.shareCode {display:block;max-width:100%;height:auto;background:white;border:1px solid var(--line);border-radius:12px;margin-block:12px}
+#setupStart {scroll-margin-top:90px; border-radius:18px}
+#setupStart:focus-visible {outline:2px solid var(--focus)}
+@media(max-width:1000px){.setupGrid {grid-template-columns:1fr 1fr}.setupGrid button{grid-column:1/-1}}
+@media(max-width:580px){.setupGrid {grid-template-columns:minmax(0,1fr)}}
+
+.usageSplit {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)); gap:14px; border-radius:14px; background:var(--soft);padding:18px;margin-block:18px}
+.usageSplit strong {font-size:18px;font-variant-numeric:tabular-nums;display:block;overflow-wrap:anywhere}
+.usageBars {margin-block:20px; display:grid;gap:10px}
+.usageBars>div {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:12px;align-items:center;font-size:13px}
+.usageBars small {overflow-wrap:anywhere}
+.usageBars progress{width:100%;background:var(--bg);max-width:none;margin:0;accent-color:var(--accent)}
+.usageBars progress::-webkit-progress-bar{background:var(--bg)}
+.usageBars progress::-webkit-progress-value{background:var(--accent)}

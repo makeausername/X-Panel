@@ -16,7 +16,7 @@ import {
   download,
   call,
 } from "../shared/ui";
-import type { PageProps, Field, Account } from "../shared/model";
+import type { PageProps, Field, Account, NodeInfo } from "../shared/model";
 import { Records } from "../shared/operations";
 const num = (key: string, label: string, v: number): Field => [
   key,
@@ -356,7 +356,44 @@ export function Reports({ s }: PageProps) {
     </>
   );
 }
+function supportsClient(n: NodeInfo) {
+  return ["0.5.0", "0.6.0"].includes(n.build);
+}
+export function health(n: NodeInfo) {
+  if (n.revoked) return "revoked";
+  if (!n.enrolled) return "wait";
+  if (n.maintenance) return "maintenance";
+  if (!n.fresh) return "unknown";
+  if (!n.running || (n.observed && !n.reachable) || n.revision !== n.applied)
+    return "down";
+  return n.observed ? "normal" : "unknown";
+}
+export function unusedHosts(s: PageProps["s"]) {
+  return s.edgeHosts?.filter((name) => !s.nodes?.some((n) => n.name === name));
+}
 export function Network(props: PageProps) {
+  const hosts = unusedHosts(props.s);
+  const [term, setTerm] = useState("");
+  const [mode, setMode] = useState("allLines");
+  const rows = (props.s.nodes ?? []).filter((n) => {
+    const text = [n.name, n.region, n.carrier, n.group_name, n.build]
+      .join(" ")
+      .toLocaleLowerCase();
+    if (!text.includes(term.trim().toLocaleLowerCase())) return false;
+    switch (mode) {
+      case "needAction":
+        return health(n) !== "normal" || n.backlog + n.pending > 0;
+      case "syncPending":
+        return n.applied !== n.revision;
+      case "backlog":
+        return n.pending + n.backlog > 0;
+      case "streamLegacy":
+        return !supportsClient(n);
+      default:
+        return true;
+    }
+  });
+
   const { s, ask } = props;
   const can = s.me![0].role !== "audit";
   return (
@@ -370,30 +407,50 @@ export function Network(props: PageProps) {
       />
       <Panel title="fleet">
         <p>{t("fleetHint")}</p>
-        {s.nodes!.map((n) => (
+        <div className="actions">
+          <input
+            type="search"
+            aria-label={t("lineSearch")}
+            placeholder={t("lineSearch")}
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
+          <select
+            aria-label={t("status")}
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+          >
+            {[
+              "allLines",
+              "needAction",
+              "syncPending",
+              "backlog",
+              "streamLegacy",
+            ].map((k) => (
+              <option key={k} value={k}>
+                {t(k)}
+              </option>
+            ))}
+          </select>
+          <small role="status">
+            {rows.length} / {s.nodes!.length}
+          </small>
+        </div>
+        {!rows.length && <p className="empty">{t("empty")}</p>}
+        {rows.map((n) => (
           <article className="caseItem" key={n.id}>
             <div className="between">
               <h3>
                 {n.name} · {n.region || "—"} {n.carrier}
               </h3>
-              <Badge
-                label={
-                  n.revoked
-                    ? "revoked"
-                    : n.maintenance
-                      ? "maintenance"
-                      : n.fresh && n.running && n.observed && n.reachable
-                        ? "normal"
-                        : "unknown"
-                }
-              />
+              <Badge label={health(n)} />
             </div>
             <div className="dataStrip">
               {[
                 ["version", n.build || "—"],
                 [
                   "clientProfiles",
-                  t(n.build === "0.5.0" ? "streamReady" : "streamLegacy"),
+                  t(supportsClient(n) ? "streamReady" : "streamLegacy"),
                 ],
                 [
                   "probeSource",
@@ -474,7 +531,7 @@ export function Network(props: PageProps) {
                       {t("metadata")}
                     </Button>
                   )}
-                  {!s.integration && (
+                  {!n.revoked && (!s.integration || !!hosts?.length) && (
                     <Button
                       variant="outline"
                       onClick={() =>
@@ -482,7 +539,15 @@ export function Network(props: PageProps) {
                           title: "cloneNode",
                           action: "cloneNode",
                           data: { id: n.id },
-                          fields: [["name", "name", n.name + " 2"], pass],
+                          fields: [
+                            [
+                              "name",
+                              "name",
+                              hosts?.[0] ?? n.name + " 2",
+                              hosts,
+                            ],
+                            pass,
+                          ],
                           hint: t("enrollHint"),
                         })
                       }

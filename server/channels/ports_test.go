@@ -14,6 +14,15 @@ type fixture struct {
 }
 
 func (f fixture) Verify(context.Context, http.Header, []byte) (Event, error) { return f.event, f.err }
+func (f fixture) Query(context.Context, string) (Event, error)               { return f.event, f.err }
+
+type disagreement struct{ fixture }
+
+func (f disagreement) Query(context.Context, string) (Event, error) {
+	v := f.event
+	v.Amount++
+	return v, nil
+}
 func TestConfirmation(t *testing.T) {
 	order := Payment{Merchant: "shop", OrderID: "9", RequestID: "req", Currency: "USD", Amount: 1250}
 	event := Event{"shop", "9", "ref", "evt", "USD", "captured", 1250}
@@ -25,6 +34,7 @@ func TestConfirmation(t *testing.T) {
 		}
 	}
 	check(nil, false)
+	check(disagreement{fixture{event: event}}, false)
 	check(fixture{event: event}, true)
 	check(fixture{event: event, err: errors.New("invalid signature")}, false)
 	for _, modify := range []func(*Event){

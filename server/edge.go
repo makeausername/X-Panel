@@ -118,7 +118,7 @@ func (r *request) profile() M {
 	token := random(32)
 	// Retire legacy account-wide profiles once, without invalidating sibling devices.
 	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-	require(r.exec("update devices set profile_digest=$1,feed_digest=null,stream_digest=null,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
+	require(r.exec("update devices set profile_digest=$1,feed_digest=null,stream_digest=null,feed_nonce=null,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,$3)", u, f.Node, f.Kind)
 	profile := M{"version": 1, "node": name, "endpoint": address, "device": f.Device, "token": token, "expires": ends.UTC().Format(time.RFC3339)}
 	raw, err := json.MarshalIndent(profile, "", "  ")
@@ -145,8 +145,9 @@ func (r *request) manageNode() M {
 	case "cloneNode", "renewNode":
 		token := random(32)
 		if r.action == "cloneNode" {
-			valid(len(f.Name) > 0 && len(f.Name) < 80)
-			r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity from nodes where id=$3 returning id", f.Name, hash(token), f.ID)
+			valid(len(f.Name) > 0 && len(f.Name) < 80 && (r.edge == "" || r.allowsEdge(f.Name)))
+			id := r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity from nodes where id=$3 and not revoked returning id", f.Name, hash(token), f.ID)
+			return M{"secret": token, "id": id}
 		} else {
 			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,revoked=false,heartbeat=null,checked=null,port=0,running=false,revision=revision+1 where id=$2 and name<>'Local 01' and (not revoked or name=any(string_to_array($3,','))) and not exists(select 1 from transfers where node=$2 and completed is null and expires>now())", hash(token), f.ID, r.edge) == 1, 409, "changed")
 		}

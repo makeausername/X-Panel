@@ -22,7 +22,7 @@ func integrationAction(area, action string) bool {
 			return true
 		}
 		switch action {
-		case "testCode", "metadata", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
+		case "testCode", "metadata", "cloneNode", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
 			return true
 		}
 	}
@@ -79,7 +79,7 @@ func (r *request) requireEdge(group string) {
 }
 
 const integrationGrants = `
-GRANT UPDATE(profile_digest,feed_digest,issued,stream_digest) ON devices TO xp_runtime;
+GRANT UPDATE(profile_digest,feed_digest,issued,stream_digest,feed_nonce) ON devices TO xp_runtime;
 GRANT INSERT,UPDATE ON referral_days TO xp_runtime;
 GRANT INSERT ON mailbox,plans,coupons,orders,ledger,periods,devices,credentials,tickets,replies,nodes,usage_batches,reminders,observations,articles,alerts,wallet_ops,gift_cards,refund_cases,transfers,accesses,incidents,outbox,assets TO xp_runtime;
 GRANT UPDATE ON accounts,settings,plans,coupons,orders,periods,credentials,tickets,nodes,articles,alerts,gift_cards,refund_cases,transfers,incidents,tasks,outbox,assets TO xp_runtime;

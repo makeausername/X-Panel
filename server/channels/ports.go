@@ -49,6 +49,10 @@ func Confirm(ctx context.Context, p PaymentProvider, order Payment, reference st
 	if err != nil || e.EventID == "" || e.Status != "captured" || e.Reference != reference || e.OrderID != order.OrderID || e.Merchant != order.Merchant || e.Amount != order.Amount || e.Currency != order.Currency {
 		return Event{}, ErrUnconfirmed
 	}
+	current, err := p.Query(ctx, reference)
+	if err != nil || current.Status != "captured" || current.Merchant != order.Merchant || current.OrderID != order.OrderID || current.Currency != order.Currency || current.Amount != order.Amount || current.Reference != reference {
+		return Event{}, ErrUnconfirmed
+	}
 	return e, nil
 }
 

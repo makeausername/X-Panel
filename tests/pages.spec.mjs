@@ -193,6 +193,35 @@ for (const scope of ["user", "admin"]) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.getByText("UI test").first()).toBeVisible();
     } else {
+      await page.locator("nav button").first().click();
+      const setup = page.locator("#setupStart");
+      await expect(setup.locator(".setupGrid button")).toBeEnabled();
+      const retrieve = async () => {
+        await setup.locator(".setupGrid button").click();
+        await page
+          .locator("[role=dialog] [name=password]")
+          .fill(login.password);
+        const [file] = await Promise.all([
+          page.waitForEvent("download", { timeout: 12000 }),
+          page.locator("footer button").click(),
+        ]);
+        try {
+          const body = fs.readFileSync(await file.path(), "utf8");
+          expect(
+            body.includes("proxy-providers:") &&
+              body.includes("Authorization:"),
+          ).toBe(true);
+          return createHmac("sha256", "profile test")
+            .update(body)
+            .digest("hex");
+        } finally {
+          await file.delete();
+        }
+      };
+      const first = await retrieve();
+      await page.reload();
+      await expect(setup.locator(".setupGrid button")).toBeEnabled();
+      expect(await retrieve()).toBe(first);
       await page.locator("nav button").filter({ hasText: "My wallet" }).click();
       await page.getByRole("button", { name: "Simulate top-up" }).click();
       await page.locator("[name=amount]").fill("10");

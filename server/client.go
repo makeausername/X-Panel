@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -41,7 +42,7 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 		tag := fmt.Sprintf("XP-%d", node["id"])
 		names = append(names, tag)
 		switch format {
-		case "mihomo":
+		case "mihomo", "provider":
 			p := M{"name": tag, "type": "vless", "server": host, "port": port, "uuid": uuid, "network": "ws", "tls": tls, "udp": false, "ws-opts": M{"path": "/connect"}}
 			if tls {
 				p["servername"] = host
@@ -53,7 +54,7 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 				p["tls"] = M{"enabled": true, "server_name": host}
 			}
 			entries = append(entries, p)
-		case "vless":
+		case "vless", "v2ray":
 			q := url.Values{"type": {"ws"}, "path": {"/connect"}, "encryption": {"none"}, "security": {"none"}}
 			if tls {
 				q.Set("security", "tls")
@@ -67,6 +68,10 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 	var data []byte
 	var err error
 	switch format {
+	case "provider":
+		data, err = yaml.Marshal(M{"proxies": entries})
+		check(err)
+		return data, "yaml"
 	case "mihomo":
 		data, err = yaml.Marshal(M{"mixed-port": 2080, "allow-lan": false, "bind-address": "127.0.0.1", "mode": "rule", "log-level": "silent", "proxies": entries, "proxy-groups": []M{{"name": "XP", "type": "select", "proxies": names}}, "rules": []string{"MATCH,XP"}})
 		check(err)
@@ -76,13 +81,22 @@ func clientFile(nodes []M, format, secret string) ([]byte, string) {
 		data, err = json.MarshalIndent(M{"log": M{"disabled": true}, "inbounds": []M{{"type": "mixed", "listen": "127.0.0.1", "listen_port": 2080}}, "outbounds": append([]M{selector}, entries...), "route": M{"final": "XP"}}, "", "  ")
 		check(err)
 		return data, "json"
+	case "v2ray":
+		return []byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))), "txt"
 	default:
 		return []byte(strings.Join(links, "\n") + "\n"), "txt"
 	}
 }
 
 func (r *request) exportClient(data M, format, secret string) {
-	body, ext := clientFile(data["nodes"].([]M), format, secret)
+	var body []byte
+	var ext string
+	if format == "mihomo-live" {
+		body = liveProfile(data["nodes"].([]M), r.portalOrigin(), secret, data["device"].(int64))
+		ext = "yaml"
+	} else {
+		body, ext = clientFile(data["nodes"].([]M), format, secret)
+	}
 	r.c.Header("Content-Disposition", "attachment; filename=xpanel-"+format+"."+ext)
 	r.c.Header("Cache-Control", "private, no-store")
 	r.c.Header("X-Subscription-Expires", data["paid_until"].(time.Time).UTC().Format(time.RFC3339))

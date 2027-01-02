@@ -158,6 +158,37 @@ export function Incidents({ s, ask }: PageProps) {
   );
 }
 export function Records({ s }: PageProps) {
+  const [days, setDays] = useState(7);
+  const [line, setLine] = useState(0);
+  const zone = s.settings[0].timezone;
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(s.time));
+  const cutoff = new Date(
+    Date.parse(today + "T00:00:00Z") - (days - 1) * 86400000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const selected = (s.traffic ?? []).filter(
+    (x) => (!line || x.node === line) && x.day.slice(0, 10) >= cutoff,
+  );
+  const totals = selected.reduce(
+    (v, x) => [
+      v[0] + x.uploaded,
+      v[1] + x.downloaded,
+      v[2] + x.raw_mib,
+      v[3] + x.billed,
+    ],
+    [0, 0, 0, 0],
+  );
+  const names = new Map(
+    (s.nodes ?? s.locations ?? []).map((x) => [x.id, x.name]),
+  );
+  const peak = Math.max(0, ...selected.map((x) => x.billed));
+
   const [uid, search] = useState("");
   return (
     <>
@@ -166,7 +197,7 @@ export function Records({ s }: PageProps) {
         tools={
           <Button
             variant="outline"
-            onClick={() => download("traffic", s.traffic)}
+            onClick={() => download("traffic", selected)}
           >
             {t("downloadData")}
           </Button>
@@ -175,6 +206,58 @@ export function Records({ s }: PageProps) {
         <p>
           {s.settings[0].timezone} · {t("trafficNote")}
         </p>
+        <div className="actions">
+          <select
+            aria-label={t("rangeDays")}
+            value={days}
+            onChange={(e) => setDays(+e.target.value)}
+          >
+            {[1, 7, 31].map((d) => (
+              <option key={d} value={d}>
+                {t("range" + d)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={t("node")}
+            value={line}
+            onChange={(e) => setLine(+e.target.value)}
+          >
+            <option value={0}>{t("allLines")}</option>
+            {[...new Set((s.traffic ?? []).map((x) => x.node))].map((id) => (
+              <option key={id} value={id}>
+                {names.get(id) ?? fmtID(id)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="usageSplit">
+          {["uploaded", "downloaded", "payloadData", "weightedData"].map(
+            (label, i) => (
+              <div key={label}>
+                <small>{t(label)}</small>
+                <strong>{dataSize(totals[i])}</strong>
+              </div>
+            ),
+          )}
+        </div>
+        {peak > 0 && (
+          <div className="usageBars" aria-label={t("weightedData")}>
+            {selected.slice(0, 7).map((x) => (
+              <div key={x.day + "-" + x.node}>
+                <small>
+                  {x.day.slice(0, 10)} · {names.get(x.node) ?? fmtID(x.node)}
+                </small>
+                <progress
+                  max={peak}
+                  value={x.billed}
+                  aria-label={x.day + " " + fmtID(x.node)}
+                />
+                <b>{dataSize(x.billed)}</b>
+              </div>
+            ))}
+          </div>
+        )}
         <Table
           heads={[
             "time",
@@ -185,7 +268,7 @@ export function Records({ s }: PageProps) {
             "charged",
             "batches",
           ]}
-          rows={(s.traffic ?? []).map((x) => [
+          rows={selected.map((x) => [
             x.day,
             x.node,
             dataSize(x.uploaded),

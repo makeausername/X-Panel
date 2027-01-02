@@ -28,7 +28,7 @@ func (r *request) userCommand() M {
 		r.exec("update accounts set invite_code=$1,legacy_invite=false where id=$2", "i"+random(16), u)
 	case "revokeDevice":
 		r.reauth()
-		require(r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+		require(r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
 	case "feed":
 		return r.issueFeed()
 	case "profile":
@@ -85,17 +85,14 @@ func (r *request) userCommand() M {
 	case "balance":
 		return r.settle(false)
 	case "device":
-		valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
-		r.count("select id from accounts where id=$1 for update", u)
-		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
-		r.exec("insert into devices(uid,label) values($1,$2)", u, f.Name)
+		r.addDevice(u)
 	case "remove":
 		require(r.exec("delete from devices where id=$1 and uid=$2", f.ID, u) == 1, 404, "missing")
 	case "credential":
 		r.reauth()
 		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
-		r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,issued=null where uid=$1", u)
+		r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}
@@ -206,4 +203,12 @@ func (r *request) refund() {
 	}
 	r.exec("update refund_cases set status='refunded',decision=$2,resolved=now() where oid=$1", f.ID, f.Note)
 	r.event(uid, "refunded", fmt.Sprint(f.ID))
+}
+
+func (r *request) addDevice(u int64) int64 {
+	f := r.in
+	valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
+	r.count("select id from accounts where id=$1 for update", u)
+	require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
+	return r.count("insert into devices(uid,label) values($1,$2) returning id", u, strings.TrimSpace(f.Name))
 }

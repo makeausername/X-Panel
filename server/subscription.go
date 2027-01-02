@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -26,19 +29,35 @@ func (r *request) endpoint(name string, port int) string {
 	return fmt.Sprintf("http://127.0.0.1:%d/content", port)
 }
 
+func (r *request) downloadKey(uid, device int64, nonce string) string {
+	require(len(r.setup) >= 32 && len(nonce) == 64, 409, "changed")
+	mac := hmac.New(sha256.New, []byte(r.setup))
+	fmt.Fprintf(mac, "xpanel/download/v1/%d/%d/%s", uid, device, nonce)
+	return hex.EncodeToString(mac.Sum(nil))
+}
 func (r *request) issueFeed() M {
 	r.reauth()
-	secret := random(32)
+	valid(r.in.Kind == "" || r.in.Kind == "resume")
 	u, device := r.me.ID, r.in.Device
-	require(r.count("select count(*) from (select id from accounts where id=$1 and not suspended for update) a", u) == 1, 403, "forbidden")
-	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-	require(r.exec("update devices set feed_digest=$1,profile_digest=$2,issued=now(),stream_digest=$5 where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u, hash(streamKey(secret))) == 1, 403, "forbidden")
-	// If the service isn't deliverable, the transaction restores the old key.
-	data := r.readFeed(secret)
-	base := r.origin
-	if r.gateway != nil {
-		base = "https://" + r.gateway.portal
+	if device == 0 {
+		valid(r.in.Kind == "")
+		device = r.addDevice(u)
 	}
+	require(r.count("select count(*) from (select id from accounts where id=$1 and not suspended for update) a", u) == 1, 403, "forbidden")
+	var nonce, secret string
+	if r.in.Kind == "resume" {
+		var digest string
+		allowed(r.row("select feed_nonce,feed_digest from devices where id=$1 and uid=$2 and feed_nonce is not null and feed_digest is not null and stream_digest is not null for update", device, u).Scan(&nonce, &digest) == nil)
+		secret = r.downloadKey(u, device, nonce)
+		require(hash(secret) == digest, 409, "changed")
+	} else {
+		nonce = random(32)
+		secret = r.downloadKey(u, device, nonce)
+		r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
+		require(r.exec("update devices set feed_digest=$1,profile_digest=$2,issued=now(),stream_digest=$5,feed_nonce=$6 where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u, hash(streamKey(secret)), nonce) == 1, 403, "forbidden")
+	}
+	data := r.readFeed(secret)
+	base := r.portalOrigin()
 	data["secret"] = secret
 	data["url"] = base + "/api/user/subscription"
 	return data
@@ -49,7 +68,8 @@ func (r *request) subscription() M {
 	allowed(ok && len(secret) == 64)
 	format := r.c.Query("format")
 	raw := r.c.Request.URL.RawQuery
-	allowed(raw == "" || (raw == "format="+format && (format == "mihomo" || format == "sing-box" || format == "vless")))
+	allowed(raw == "" || (format != "" && raw == "format="+format))
+	format = clientKind(format, r.c.Request.UserAgent())
 	r.c.Header("X-Robots-Tag", "noindex, nofollow")
 	r.c.Header("Vary", "Authorization")
 	data := r.readFeed(secret)
@@ -61,18 +81,19 @@ func (r *request) subscription() M {
 }
 
 func (r *request) readFeed(secret string) M {
-	var uid, device, quota, units, speed int64
+	var uid, device, quota, units, speed, uploaded int64
 	var stream bool
 	var group string
 	var end, until, start time.Time
-	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start,d.stream_digest is not null
+	allowed(r.row(`select s.uid,d.id,s.group_name,s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start,d.stream_digest is not null,
+ (select coalesce(sum(raw_bytes::numeric*rate),0)::bigint from measured_usage m where m.uid=s.uid and m.happened>=s.cycle_start and m.happened<s.ends and m.direction='upload')
  from devices d join measured_service s using(uid) join accounts a on a.id=d.uid
  where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and s.units<s.quota*100
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
-		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &quota, &units, &speed, &end, &until, &start, &stream) == nil)
+		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &quota, &units, &speed, &end, &until, &start, &stream, &uploaded) == nil)
 	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build from nodes n
- where n.group_name=$1 and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3 and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units)
+ where n.group_name=$1 and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3::bigint and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units)
 	check(err)
 	defer rows.Close()
 	var nodes []M
@@ -82,12 +103,15 @@ func (r *request) readFeed(secret string) M {
 		var port int
 		var latency *int
 		check(rows.Scan(&id, &name, &port, &rate, &region, &carrier, &latency, &build))
-		nodes = append(nodes, M{"id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency, "stream": stream && build == "0.5.0"})
+		nodes = append(nodes, M{"id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency, "stream": stream && (build == "0.5.0" || build == "0.6.0")})
 	}
 	check(rows.Err())
 	require(len(nodes) > 0, 409, "offline")
 	if r.action == "feed" {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'feed')", uid, nodes[0]["id"])
+	}
+	if r.action == "" {
+		r.profileHeaders(units, uploaded, quota, until)
 	}
 	return M{"version": 2, "device": device, "token": accessKey(secret), "nodes": nodes, "quota_mib": quota, "weighted_bytes": units, "used_hundredths": float64(units) / 1048576, "remaining_hundredths": float64(quota*104857600-units) / 1048576, "speed": speed, "cycle_start": start, "expires": end, "paid_until": until}
 }

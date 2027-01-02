@@ -1,5 +1,12 @@
 import { useState } from "react";
 import {
+  ArrowDownToLine,
+  TabletSmartphone,
+  Laptop,
+  QrCode,
+  CircleCheck,
+} from "lucide-react";
+import {
   Button,
   Panel,
   Badge,
@@ -12,9 +19,10 @@ import {
   amount,
   money,
   Secret,
+  lang,
 } from "../shared/ui";
 import { Records } from "../shared/operations";
-import type { PageProps, Result } from "../shared/model";
+import type { PageProps, Result, Field } from "../shared/model";
 export function WalletPage({ s, ask }: PageProps) {
   return (
     <>
@@ -129,6 +137,212 @@ export function Clients({ s, go }: PageProps) {
     </Panel>
   );
 }
+const clientKinds = [
+  "mihomo-live",
+  "sing-box",
+  "v2ray",
+  "mihomo",
+  "vless",
+] as const;
+type ClientKind = (typeof clientKinds)[number];
+async function download(kind: ClientKind, secret: string) {
+  const response = await fetch("/api/user/subscription?format=" + kind, {
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    headers: { Authorization: "Bearer " + secret },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (
+    !response.ok ||
+    !response.headers.get("content-type")?.includes("application/octet-stream")
+  )
+    throw Error();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await response.blob());
+  a.download =
+    "xpanel-" +
+    kind +
+    "." +
+    {
+      "mihomo-live": "yaml",
+      v2ray: "txt",
+      mihomo: "yaml",
+      "sing-box": "json",
+      vless: "txt",
+    }[kind];
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+export function Connect({ s, ask, go }: PageProps) {
+  const os = platform();
+  const [client, pick] = useState<ClientKind>(
+    os === "iOS" ? "sing-box" : "mihomo-live",
+  );
+  const devices = s.devices ?? [];
+  const [selected, select] = useState<number | undefined>();
+  const device =
+    selected === undefined
+      ? devices[0]
+      : devices.find((x) => x.id === selected);
+  const a = s.services?.[0];
+  const [status, show] = useState("");
+  const [busy, pending] = useState(false);
+  const [saved, keep] = useState<Result>();
+  if (!a) return null;
+  const available =
+    s.locations?.filter((n) => n.available && n.stream).length ?? 0;
+  const create = !device && devices.length < a.devices;
+  const replace = !!device?.issued && !device.reusable;
+  const ok = available > 0 && !s.me?.[0].suspended && (create || !!device);
+  const Icon = ["Android", "iOS"].includes(os) ? TabletSmartphone : Laptop;
+  const field: Field = ["name", "device", os];
+  async function save(secret: string) {
+    pending(true);
+    try {
+      await download(client, secret);
+      show("clientSaved");
+    } catch {
+      show("feedError");
+    } finally {
+      pending(false);
+    }
+  }
+  function start() {
+    if (saved?.secret && saved.device === device?.id) {
+      void save(saved.secret);
+      return;
+    }
+    ask({
+      title: replace ? "replaceProfile" : "downloadSetup",
+      action: "feed",
+      hint: replace
+        ? t("deviceWarning")
+        : t(device?.reusable ? "existingProfile" : "firstSetup"),
+      fields: create ? [field, pass] : [pass],
+      data: { device: device?.id ?? 0, kind: device?.reusable ? "resume" : "" },
+      after: (v) => {
+        select(v.device);
+        keep(v);
+        if (v.secret) void save(v.secret);
+      },
+    });
+  }
+  return (
+    <Panel
+      title="connectNow"
+      tools={
+        <Button variant="ghost" onClick={() => go("guide")}>
+          {t("clients")}
+        </Button>
+      }
+    >
+      <div className="setupGrid">
+        <label>
+          <span>
+            <Icon size={17} />
+            {t("device")}
+          </span>
+          <select
+            disabled={busy}
+            value={device?.id ?? 0}
+            onChange={(e) => {
+              select(+e.target.value);
+              keep(undefined);
+              show("");
+            }}
+          >
+            {devices.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+            {devices.length < a.devices && (
+              <option value={0}>
+                {t("addHere")} · {os}
+              </option>
+            )}
+          </select>
+        </label>
+        <label>
+          <span>
+            <Laptop size={17} />
+            {t("chooseApp")}
+          </span>
+          <select
+            disabled={busy}
+            value={client}
+            onChange={(e) => {
+              pick(e.target.value as ClientKind);
+              show("");
+            }}
+          >
+            {clientKinds.map((k) => (
+              <option value={k} key={k}>
+                {t(k)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button disabled={!ok || busy} onClick={start}>
+          <ArrowDownToLine />
+          {t(
+            busy
+              ? "loading"
+              : replace && saved?.device !== device?.id
+                ? "replaceProfile"
+                : "downloadSetup",
+          )}
+        </Button>
+      </div>
+      {saved?.secret && saved.device === device?.id && saved.url && (
+        <details className="advanced">
+          <summary>{t("headerAddress")}</summary>
+          <p>{t("feedHelp")}</p>
+          <Secret value={saved.url + "?format=auto"} />
+          <details>
+            <summary>{t("showKey")}</summary>
+            <Secret value={saved.secret} />
+          </details>
+        </details>
+      )}
+      <p className="setupHelp">
+        {!available
+          ? t("clientPending")
+          : t(client === "mihomo-live" ? "autoGuide" : "fileGuide")}
+      </p>
+      {status && (
+        <p role="status" className="setupHelp">
+          {status === "clientSaved" && <CircleCheck size={16} />}
+          {t(status)}
+        </p>
+      )}
+      <div className="actions">
+        <Button variant="outline" onClick={() => go("devices")}>
+          {t("devices")}
+        </Button>
+        <Button variant="ghost" onClick={() => go("subscriptions")}>
+          {t("lineList")}
+        </Button>
+      </div>
+      <details className="advanced">
+        <summary>
+          <QrCode size={16} />
+          {t("otherPhone")}
+        </summary>
+        <p>{t("scanHelp")}</p>
+        <img
+          loading="lazy"
+          className="shareCode"
+          width="192"
+          height="192"
+          alt={t("otherPhone")}
+          src={"/api/user/state?qr=connect&lang=" + lang()}
+        />
+      </details>
+    </Panel>
+  );
+}
 export function Subscriptions(props: PageProps) {
   const { s, ask, go } = props;
   const [profile, set] = useState<Result>(),
@@ -172,29 +386,7 @@ export function Subscriptions(props: PageProps) {
     pending(true);
     show("");
     try {
-      const response = await fetch("/api/user/subscription?format=" + kind, {
-        credentials: "omit",
-        redirect: "error",
-        cache: "no-store",
-        headers: { Authorization: "Bearer " + profile.secret },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (
-        !response.ok ||
-        !response.headers
-          .get("content-type")
-          ?.includes("application/octet-stream")
-      )
-        throw Error();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await response.blob());
-      a.download =
-        "xpanel-" +
-        kind +
-        "." +
-        { mihomo: "yaml", "sing-box": "json", vless: "txt" }[kind];
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      await download(kind, profile.secret);
       show("clientSaved");
     } catch {
       show("feedError");
@@ -248,6 +440,7 @@ export function Subscriptions(props: PageProps) {
   }
   return (
     <>
+      <Connect {...props} />
       <Panel
         title="subscriptions"
         tools={
@@ -256,76 +449,80 @@ export function Subscriptions(props: PageProps) {
           </Button>
         }
       >
-        <p>{t(s.integration ? "networkProfile" : "profileHint")}</p>
-        {!s.services?.length ? (
-          <Button onClick={() => go("shop")}>{t("shop")}</Button>
-        ) : !device ? (
-          <Button onClick={() => go("devices")}>{t("devices")}</Button>
-        ) : (
-          <div className="actions">
-            <select
-              aria-label={t("devices")}
-              value={device}
-              onChange={(e) => {
-                set(undefined);
-                choose(+e.target.value);
-              }}
-            >
-              {devices.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={t("format")}
-              value={format}
-              onChange={(e) => {
-                set(undefined);
-                setFormat(e.target.value);
-              }}
-            >
-              <option value="json">JSON</option>
-              <option value="yaml">YAML</option>
-            </select>
-            <Button
-              variant="outline"
-              disabled={!s.locations?.some((x) => x.available)}
-              onClick={() =>
-                ask({
-                  title: "feed",
-                  action: "feed",
-                  fields: [pass],
-                  hint: t("deviceWarning"),
-                  data: { device },
-                  after: (v) => {
-                    set({ ...v, endpoint: v.nodes?.[0]?.endpoint });
-                    show("syncHint");
-                  },
-                })
-              }
-            >
-              {t("feed")}
-            </Button>
-            {devices.find((x) => x.id === device)?.issued && (
+        <details className="advanced">
+          <summary>{t("manualSetup")}</summary>
+          <p>{t(s.integration ? "networkProfile" : "profileHint")}</p>
+          {!s.services?.length ? (
+            <Button onClick={() => go("shop")}>{t("shop")}</Button>
+          ) : !device ? (
+            <Button onClick={() => go("devices")}>{t("devices")}</Button>
+          ) : (
+            <div className="actions">
+              <select
+                aria-label={t("devices")}
+                value={device}
+                onChange={(e) => {
+                  set(undefined);
+                  choose(+e.target.value);
+                }}
+              >
+                {devices.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t("format")}
+                value={format}
+                onChange={(e) => {
+                  set(undefined);
+                  setFormat(e.target.value);
+                }}
+              >
+                <option value="json">JSON</option>
+                <option value="yaml">YAML</option>
+              </select>
               <Button
-                variant="ghost"
+                variant="outline"
+                disabled={!s.locations?.some((x) => x.available)}
                 onClick={() =>
                   ask({
-                    title: "revokeDevice",
-                    action: "revokeDevice",
-                    hint: t("revokeHint"),
+                    title: "feed",
+                    action: "feed",
                     fields: [pass],
+                    hint: t("deviceWarning"),
                     data: { device },
-                    after: () => set(undefined),
+                    after: (v) => {
+                      set({ ...v, endpoint: v.nodes?.[0]?.endpoint });
+                      show("syncHint");
+                    },
                   })
                 }
               >
-                {t("revokeDevice")}
+                {t("feed")}
               </Button>
-            )}
-          </div>
-        )}
+              {devices.find((x) => x.id === device)?.issued && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    ask({
+                      title: "revokeDevice",
+                      action: "revokeDevice",
+                      hint: t("revokeHint"),
+                      fields: [pass],
+                      data: { device },
+                      after: () => set(undefined),
+                    })
+                  }
+                >
+                  {t("revokeDevice")}
+                </Button>
+              )}
+            </div>
+          )}
+        </details>
+        <h3>{t("lineList")}</h3>
         <Table
           heads={[
             "name",
@@ -442,11 +639,15 @@ export function Subscriptions(props: PageProps) {
               ) : (
                 <p>{t("clientPending")}</p>
               )}
-              <Secret value={profile.url} />
+              <p>{t("headerAddress")}</p>
+              <Secret value={profile.url + "?format=auto"} />
               <p>{t("refreshKey")}</p>
             </>
           )}
-          <Secret value={profile.secret} />
+          <details className="advanced">
+            <summary>{t("showKey")}</summary>
+            <Secret value={profile.secret} />
+          </details>
           <div className="actions">
             {!profile.url && <Button onClick={save}>{t("download")}</Button>}
             <Button variant="outline" disabled={busy} onClick={() => test()}>

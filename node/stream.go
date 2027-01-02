@@ -196,11 +196,71 @@ func pace(ctx context.Context, id, n, speed int64) bool {
 	}
 }
 
-func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, direction string) {
-	buf := make([]byte, 64<<10)
-	for ctx.Err() == nil {
+// Read ahead during panel round trips. The free list bounds memory and
+// applies backpressure even when the panel is slow. No bytes cross the
+// connection until the entire available batch has been authorized.
+const streamChunk = 64 << 10
+const streamDepth = 4
+
+type readQueue struct {
+	free  chan []byte
+	ready chan []byte
+}
+
+func newReadQueue() *readQueue {
+	q := &readQueue{make(chan []byte, streamDepth), make(chan []byte, streamDepth)}
+	for range streamDepth {
+		q.free <- make([]byte, streamChunk)
+	}
+	return q
+}
+func (q *readQueue) read(ctx context.Context, src net.Conn) {
+	defer close(q.ready)
+	for {
+		var part []byte
+		select {
+		case <-ctx.Done():
+			return
+		case part = <-q.free:
+		}
 		_ = src.SetReadDeadline(time.Now().Add(90 * time.Second))
-		n, err := src.Read(buf)
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := src.Read(part)
+		if n > 0 {
+			q.ready <- part[:n]
+		}
+		if err != nil || n == 0 {
+			return
+		}
+	}
+}
+func (q *readQueue) next(buf []byte) int {
+	part, ok := <-q.ready
+	if !ok {
+		return 0
+	}
+	// Snapshot depth so a continuous stream cannot starve small writes.
+	count := len(q.ready)
+	n := copy(buf, part)
+	q.free <- part[:cap(part)]
+	for range count {
+		part = <-q.ready
+		n += copy(buf[n:], part)
+		q.free <- part[:cap(part)]
+	}
+	return n
+}
+func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, direction string) {
+	ctx, cancel := context.WithCancel(ctx)
+	q := newReadQueue()
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); q.read(ctx, src) }()
+	defer func() { cancel(); _ = src.SetReadDeadline(time.Now()); <-stopped }()
+	buf := make([]byte, streamChunk*streamDepth)
+	for ctx.Err() == nil {
+		n := q.next(buf)
 		if n == 0 || ctx.Err() != nil || streamBacklog(dir) >= 100 {
 			return
 		}
@@ -222,7 +282,7 @@ func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, dir
 			sent, writeErr = dst.Write(buf[:c.Bytes])
 		}
 		ok := recordDelivery(dir, key, c.Batch, sent)
-		if !ok || sent != n || writeErr != nil || err != nil {
+		if !ok || sent != n || writeErr != nil {
 			return
 		}
 	}

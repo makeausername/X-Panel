@@ -1,4 +1,4 @@
-import { Clients, Subscriptions, WalletPage } from "./services";
+import { Connect, Clients, Subscriptions, WalletPage } from "./services";
 import { Incidents, IdentityTools, Refunds } from "../shared/operations";
 import { CloudDownload, WalletCards, ShieldAlert } from "lucide-react";
 import { useState } from "react";
@@ -35,7 +35,7 @@ import {
   lang,
 } from "../shared/ui";
 import { Account, Tickets, Orders, Ledger } from "../shared/pages";
-import type { PageProps, Service } from "../shared/model";
+import type { PageProps, Plan, Service } from "../shared/model";
 
 function resetDate(a: Service) {
   const begin = new Date(a.starts),
@@ -69,6 +69,34 @@ function Portal(props: PageProps) {
       : (a.billed ?? a.used) >= a.quota
         ? "exhausted"
         : "active";
+  const orderPlan = (p: Plan) =>
+    ask({
+      title: p.addon
+        ? "pack"
+        : a
+          ? a.plan === p.id
+            ? "renew"
+            : "upgrade"
+          : "buy",
+      action: "order",
+      hint:
+        bilingual(p.name, p.en) +
+        " · " +
+        (p.trial ? t("trial") : money(p.price, p.currency)) +
+        "\n" +
+        (p.addon
+          ? t("packHint")
+          : a && a.plan !== p.id
+            ? t("upgradeHint")
+            : t("quote")),
+      fields: p.trial ? [] : [["coupon", "coupon"]],
+      data: {
+        id: p.id,
+        revision: p.revision,
+        key: crypto.randomUUID(),
+      },
+      after: () => go("orders"),
+    });
   const wallet = (
     <Stats
       items={
@@ -129,35 +157,7 @@ function Portal(props: PageProps) {
                 ))}
                 <Button
                   disabled={me.suspended || !brand.payments || (p.addon && !a)}
-                  onClick={() =>
-                    ask({
-                      title: p.addon
-                        ? "pack"
-                        : a
-                          ? a.plan === p.id
-                            ? "renew"
-                            : "upgrade"
-                          : "buy",
-                      action: "order",
-                      hint:
-                        bilingual(p.name, p.en) +
-                        " · " +
-                        (p.trial ? t("trial") : money(p.price, p.currency)) +
-                        "\n" +
-                        (p.addon
-                          ? t("packHint")
-                          : a && a.plan !== p.id
-                            ? t("upgradeHint")
-                            : t("quote")),
-                      fields: p.trial ? [] : [["coupon", "coupon"]],
-                      data: {
-                        id: p.id,
-                        revision: p.revision,
-                        key: crypto.randomUUID(),
-                      },
-                      after: () => go("orders"),
-                    })
-                  }
+                  onClick={() => orderPlan(p)}
                 >
                   {t(
                     p.addon
@@ -274,8 +274,8 @@ function Portal(props: PageProps) {
           <Panel title="step3">
             <div className="actions">
               <Badge label={state} />
-              <Button onClick={() => go(a ? "devices" : "shop")}>
-                {t(a ? "devices" : "shop")}
+              <Button onClick={() => go(a ? "subscriptions" : "shop")}>
+                {t(a ? "connectNow" : "shop")}
               </Button>
               <Button variant="outline" onClick={() => go("supportPage")}>
                 {t("supportPage")}
@@ -316,8 +316,30 @@ function Portal(props: PageProps) {
             items={[
               ["conversions", s.conversions ?? 0],
               ["invited", s.invites],
+              [
+                "conversionRatio",
+                s.invites
+                  ? new Intl.NumberFormat(lang(), {
+                      style: "percent",
+                      maximumFractionDigits: 1,
+                    }).format((s.conversions ?? 0) / s.invites)
+                  : "—",
+              ],
             ]}
           />
+          {Boolean(s.referralDays?.length) && (
+            <details className="advanced">
+              <summary>{t("inviteTrend")}</summary>
+              <Table
+                heads={["time", "invited", "conversions"]}
+                rows={s.referralDays!.map((x) => [
+                  x.day,
+                  x.joined,
+                  x.converted,
+                ])}
+              />
+            </details>
+          )}
           <Panel title="rewards">
             <p>
               {brand.reward_days > 0
@@ -326,8 +348,24 @@ function Portal(props: PageProps) {
                   "% · " +
                   t(brand.first_only ? "firstRewardHint" : "rewardInfo")}
             </p>
-            {s.inviteCode && (
+            {s.inviteCode && brand.registration && (
               <>
+                <details className="advanced">
+                  <summary>{t("inviteQR")}</summary>
+                  <img
+                    className="shareCode"
+                    width="192"
+                    height="192"
+                    loading="lazy"
+                    alt={t("inviteQR")}
+                    src={
+                      "/api/user/state?qr=invite&lang=" +
+                      lang() +
+                      "&v=" +
+                      encodeURIComponent(s.inviteCode.slice(-8))
+                    }
+                  />
+                </details>
                 <p>{t("invite")}</p>
                 <Secret value={s.inviteCode} />
                 <p>{t("referralLink")}</p>
@@ -480,12 +518,22 @@ function Portal(props: PageProps) {
               <p>{t(s.integration ? "networkStart" : "newService")}</p>
             )}
             <div className="actions">
-              <Button onClick={() => go(a ? "guide" : "shop")}>
-                {t(a ? "start" : "shop")}
+              <Button
+                onClick={() =>
+                  a
+                    ? document.getElementById("setupStart")?.focus()
+                    : go("shop")
+                }
+              >
+                {t(a ? "connectNow" : "shop")}
                 <ArrowRight />
               </Button>
-              {plan && (
-                <Button variant="ghost" onClick={() => go("shop")}>
+              {plan && !plan.trial && (
+                <Button
+                  variant="ghost"
+                  disabled={!brand.payments || me.suspended}
+                  onClick={() => orderPlan(plan)}
+                >
                   {t("renew")}
                 </Button>
               )}
@@ -499,6 +547,11 @@ function Portal(props: PageProps) {
                 ["next", date(resetDate(a))],
               ]}
             />
+          )}
+          {a && (
+            <div id="setupStart" tabIndex={-1}>
+              <Connect {...props} />
+            </div>
           )}
           {s.orders?.some(
             (o) => o.status === "pending" || o.status === "processing",

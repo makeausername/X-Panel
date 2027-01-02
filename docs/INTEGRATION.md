@@ -64,3 +64,9 @@ drill.sh 只创建加密数据库逻辑备份，并在无网络、临时内存�
 The drill encrypts a bounded PostgreSQL dump (128 MiB compressed) and restores to an isolated temporary database without networking. Separate the key from the archive for retention. To repeat on another host, transfer both securely and use verify instead of save. A data drill does not recover TLS, application secrets or roles. Reapply grants and invalidate sessions before any live recovery.
 
 [Provider ports](../server/channels/ports.go) 定义发信、支付意图、验签、查单、退款与授权获取接口。实际实现必须校验时间窗、签名和商户信息，按事件与交易去重。第三方凭证、外部回调、商用签发、手机实机、完整异机接管及长期稳定性须另验。External providers are unconfigured. Independent tests are required for provider signatures, replay handling, physical devices, commercial issuance, failover and long-term stability.
+
+## D 设备重用与升级 / Device downloads and upgrade
+
+先验证备份。迁移 011 追加可空随机值和查询索引，建索引期间可能等待写锁，大库先在维护窗口演练。使用相同安装密钥可重新下载本阶段签发的设备配置，无需让已有连接失效。旧设备在明确选择替换前继续使用旧凭证。密钥更换或恢复到新安装后，必要时重新签发。回退时排空回执、保留新增列和账本。备份格式 7 能读取旧格式，恢复前核对快照之后的新订单与流量。
+
+Validate a backup first. Migration 011 adds nullable issuance nonces and indexes. Rehearse index builds during a maintenance window. Preserve the installation secret to download an existing D profile again. Legacy profiles remain valid until explicitly replaced. Restore format 7 with current tools. Drain receipts before rollback and reconcile newer orders and usage. The QR opens sign-in and contains no secret. Import the live Mihomo file for six-hour provider refreshes. Static files require another download.

@@ -3,6 +3,8 @@ import {
   Catalog,
   Reports,
   Network,
+  unusedHosts,
+  health,
   Directory,
   Jobs,
 } from "./operations";
@@ -59,17 +61,8 @@ import {
   download,
   fmtID,
 } from "../shared/ui";
-import type { PageProps, State, Plan, NodeInfo, Field } from "../shared/model";
+import type { PageProps, State, Plan, Field } from "../shared/model";
 
-function health(n: NodeInfo) {
-  if (n.revoked) return "revoked";
-  if (!n.enrolled) return "wait";
-  if (n.maintenance) return "maintenance";
-  if (!n.fresh) return "unknown";
-  if (!n.running || (n.observed && !n.reachable) || n.revision !== n.applied)
-    return "down";
-  return n.observed ? "normal" : "unknown";
-}
 function nav(s: State): NavItem[] {
   const entries: NavItem[] = [["home", LayoutDashboard]];
   if (s.accounts) entries.push(["people", Users]);
@@ -449,7 +442,7 @@ function Admin(props: PageProps) {
             title="health"
             tools={
               can("tech") &&
-              (!s.integration || !s.nodes?.length) && (
+              (!s.integration || !!unusedHosts(s)?.length) && (
                 <Button
                   onClick={() =>
                     ask({
@@ -457,7 +450,7 @@ function Admin(props: PageProps) {
                       title: "enroll",
                       hint: t("enrollHint"),
                       fields: [
-                        ["name", "name", s.edgeHost, s.edgeHosts],
+                        ["name", "name", unusedHosts(s)?.[0], unusedHosts(s)],
                         ["group", "group", "default"],
                         pass,
                       ],
@@ -987,6 +980,10 @@ function Admin(props: PageProps) {
       const healthy = monitored.filter((n) => health(n) === "normal").length;
       const items: [string, number][] = [
         ["nodes", monitored.length - healthy],
+        [
+          "fleet",
+          (s.nodes ?? []).filter((n) => n.pending + n.backlog > 0).length,
+        ],
         ["orders", pending],
         [
           "financePage",

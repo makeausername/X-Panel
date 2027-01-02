@@ -206,6 +206,7 @@ export interface State {
   }[];
   online?: { node: number; uid: number; device: number; seen: string }[];
   locations?: {
+    stream?: boolean;
     available: boolean;
     id: number;
     name: string;
@@ -342,9 +343,11 @@ export interface State {
     created: string;
     issued?: string;
     linked: boolean;
+    reusable?: boolean;
   }[];
   inviteCode?: string;
   conversions?: number;
+  referralDays?: { day: string; joined: number; converted: number }[];
   rewardTotals?: { currency: string; total: number }[];
   dayCredits?: { total: number; redeemed: boolean }[];
   invites?: number;

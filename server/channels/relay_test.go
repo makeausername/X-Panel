@@ -40,7 +40,7 @@ func TestRelay(t *testing.T) {
 			e := event
 			e.Status = "refunded"
 			out.Encode(e)
-		case "/v1/mail":
+		case "/v1/mail", "/v1/notifications":
 			out.Encode(map[string]string{"DeliveryID": "accepted"})
 		default:
 			http.Error(w, "unsupported", 404)
@@ -57,6 +57,19 @@ func TestRelay(t *testing.T) {
 	}
 	p.client.Transport = ts.Client().Transport
 	m.client.Transport = ts.Client().Transport
+	n, err := NewNotificationRelay(ts.URL, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.client.Transport = ts.Client().Transport
+	notice := Notification{v.RequestID, "recipient-01", "renewal", "en-US", "Renewal reminder"}
+	if id, err := n.Notify(ctx, notice); err != nil || id != "accepted" {
+		t.Fatal("notification")
+	}
+	notice.Recipient = "https://other.example.invalid"
+	if _, err := n.Notify(ctx, notice); err != ErrRejected {
+		t.Fatal("recipient must be a routing ID")
+	}
 	d := Drivers{map[string]PaymentProvider{"sandbox": p}, map[string]Mailer{"relay": m}}
 	if _, err = d.Payment("disabled"); err != ErrDisabled {
 		t.Fatal("disabled driver")

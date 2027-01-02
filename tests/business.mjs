@@ -13,6 +13,24 @@ const pw = { password: owner.password };
 function client(area = "user") {
   let cookie = "";
   return async (action = "", body = {}, status = 200) => {
+    if (action === "qr") {
+      const response = await fetch(
+        base + "/api/" + area + "/state?qr=" + body.kind,
+        { headers: { Cookie: cookie } },
+      );
+      assert.equal(response.status, status);
+      if (status === 200) {
+        assert.ok(response.headers.get("cache-control").includes("no-store"));
+        assert.equal(response.headers.get("content-type"), "image/png");
+        assert.equal(
+          Buffer.from(await response.arrayBuffer())
+            .subarray(1, 4)
+            .toString(),
+          "PNG",
+        );
+      }
+      return;
+    }
     const r = await fetch(
       base + "/api/" + area + "/" + (action ? "action/" + action : "state"),
       {
@@ -154,11 +172,25 @@ try {
   console.log(
     "PASS invitation rotation, immutable paid policy, first-only rewards, extra days and reversals",
   );
-  await user("device", { name: "Demo" });
+  await client()("qr", { kind: "connect" }, 403);
+  await user("qr", { kind: "connect" });
+  await user("qr", { kind: "invite" });
+  await user("qr", { kind: "private" }, 403);
+  await user("feed", { name: "   ", password }, 400);
+  assert.equal((await user()).devices.length, 0);
+  const firstFeed = await user("feed", { name: "Demo", password });
+  assert.ok(firstFeed.device > 0);
+  assert.ok((await parent()).referralDays.some((day) => day.joined > 0));
   const device = (await user()).devices[0].id;
   await parent("feed", { device, password: parentPW }, 403);
   const feed = await user("feed", { device, password });
   assert.equal(feed.url, base + "/api/user/subscription");
+  const resumed = await user("feed", { device, password, kind: "resume" });
+  assert.ok(resumed.secret === feed.secret && resumed.token === feed.token);
+  const details = (await user()).devices[0];
+  assert.ok(details.reusable && !("feed_nonce" in details));
+  await parent("feed", { device, password: parentPW, kind: "resume" }, 403);
+  await user("feed", { device, password: randomUUID(), kind: "resume" }, 403);
   async function pull(secret = feed.secret, status = 200) {
     const r = await fetch(feed.url, {
       headers: { Authorization: "Bearer " + secret },
@@ -168,6 +200,8 @@ try {
     return r.json();
   }
   await pull("x".repeat(64), 403);
+  await pull(firstFeed.secret, 403);
+  assert.equal(firstFeed.device, device);
   const sub = await pull();
   assert.ok(sub.token !== feed.secret && sub.token === (await pull()).token);
   assert.equal(sub.device, device);
@@ -230,6 +264,7 @@ try {
   await admin("refund", { ...renewal, note: "return", ...pw });
   const replay = await verifyStreams({ feed, user, eventually, device });
   await user("revokeDevice", { password, device });
+  await user("feed", { device, password, kind: "resume" }, 403);
   await replay();
   await pull(feed.secret, 403);
   assert.notEqual((await post()).status, 200);

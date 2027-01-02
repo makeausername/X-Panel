@@ -209,3 +209,34 @@ func (p *PaymentRelay) Verify(ctx context.Context, h http.Header, body []byte) (
 	}
 	return e, nil
 }
+
+type Notification struct{ ID, Recipient, Kind, Locale, Text string }
+type Notifier interface {
+	Notify(context.Context, Notification) (string, error)
+}
+type NotificationRelay struct{ relay }
+
+func NewNotificationRelay(origin, key string) (*NotificationRelay, error) {
+	r, err := newRelay(origin, key)
+	if err != nil {
+		return nil, err
+	}
+	return &NotificationRelay{r}, nil
+}
+func (r *NotificationRelay) Notify(ctx context.Context, n Notification) (string, error) {
+	if r == nil {
+		return "", ErrDisabled
+	}
+	if !idPattern.MatchString(n.ID) || !idPattern.MatchString(n.Recipient) || !idPattern.MatchString(n.Kind) ||
+		(n.Locale != "zh-CN" && n.Locale != "en-US") || strings.TrimSpace(n.Text) == "" || len(n.Text) > 8192 {
+		return "", ErrRejected
+	}
+	var out struct{ DeliveryID string }
+	if err := r.post(ctx, "/v1/notifications", n.ID, n, &out); err != nil {
+		return "", err
+	}
+	if !idPattern.MatchString(out.DeliveryID) {
+		return "", ErrUnknown
+	}
+	return out.DeliveryID, nil
+}

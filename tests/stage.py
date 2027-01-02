@@ -281,7 +281,8 @@ class Lifecycle(unittest.TestCase):
                 sync("node", extra_key, 403, port=443, name=hosts[0])
                 extra_rev = sync("node", extra_key, port=443, name=hosts[1], running=True)["revision"]
                 sync("node", extra_key, port=443, name=hosts[1], running=True, revision=extra_rev)
-                node = manage("node", name="node.shop.test", group="default")
+                manage("cloneNode",400,id=extra["id"],name="not-allowed.shop.test")
+                node = manage("cloneNode", id=extra["id"], name=hosts[0])
                 key = sync("enroll", node["secret"])["token"]
                 sync("enroll", node["secret"], 403)
                 revision = sync("node", key, port=443, running=True)["revision"]
@@ -327,6 +328,8 @@ class Lifecycle(unittest.TestCase):
                 device = state()["devices"][0]["id"]
                 sync("probe", probe, reachable=True, name=hosts[1], port=443, latency=7)
                 feed = act("feed", password=password, device=device)
+                restored = act("feed",password=password,device=device,kind="resume")
+                self.assertTrue(restored["secret"] == feed["secret"])
                 endpoint = "/api/user/subscription"
                 def read_feed():
                     return json.loads(call(portal, endpoint, bearer=feed["secret"])[0])

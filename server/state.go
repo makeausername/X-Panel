@@ -41,7 +41,7 @@ func (r *request) snapshot() M {
 	}
 	if !admin {
 		d["wallet"] = r.list("select currency,sum(amount) balance from ledger where uid=$1 and kind in ('balance','credit','return','reward','revoke','redeem','checkin','topup') group by currency", uid)
-		d["devices"] = r.list("select id,label,created,issued,feed_digest is not null as linked from devices where uid=$1 order by id desc", uid)
+		d["devices"] = r.list("select id,label,created,issued,feed_digest is not null as linked,feed_digest is not null and feed_nonce is not null as reusable from devices where uid=$1 order by id desc", uid)
 		d["history"] = r.list("select day,sum(mib) mib from (select date(happened at time zone (select timezone from settings)) AS day,hundredths/100.0 as mib from measured_usage where uid=$1) x group by day order by day desc limit 31", uid)
 		d["periods"] = r.list("select oid,starts,ends,revoked from periods where uid=$1 order by starts desc limit 100", uid)
 		r.referralState(d)

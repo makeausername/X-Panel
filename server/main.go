@@ -49,6 +49,9 @@ var byteSchema string
 //go:embed migrations/010_streams.sql
 var streamSchema string
 
+//go:embed migrations/011_downloads.sql
+var downloadSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -251,6 +254,10 @@ func (a *app) handle(c *gin.Context) {
 			data = r.command()
 			check(r.q.WriteAudit(ctx, store.WriteAuditParams{Actor: sql.NullInt64{Int64: r.me.ID, Valid: r.me.ID != 0}, Action: r.action, Target: fmt.Sprint(r.in.ID), Trace: r.trace}))
 		} else {
+			if c.Query("qr") != "" {
+				r.shareQR(c.Query("qr"))
+				return
+			}
 			if c.Query("studio") == "1" {
 				data = r.studio()
 			} else {
