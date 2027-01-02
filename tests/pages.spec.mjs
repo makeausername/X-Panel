@@ -101,6 +101,13 @@ for (const scope of ["user", "admin"]) {
       page.once("dialog", (d) => d.accept());
       await page.goBack();
       await expect(page.locator(".studio")).toHaveCount(0);
+      // The old editor disappears before the destination query resolves.
+      // Assert that back navigation actually returned to branding.
+      await expect(page).toHaveURL(/#branding$/);
+      await expect(page.locator("nav button").nth(18)).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
     }
     if (!admin) {
       await page.route("**/api/user/state?view=notice", async (route) => {
