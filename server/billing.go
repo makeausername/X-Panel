@@ -57,8 +57,12 @@ func (r *request) userCommand() M {
 		r.reserve(p)
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
-		require(r.count("select count(*) from nodes where (group_name=$1 or $1=any(string_to_array(shared_groups,','))) and enrolled and not revoked and not maintenance and running and (retired_at is null or retired_at>now()) and heartbeat>now()-interval '45 seconds'", p.GroupName) > 0, 409, "offline")
-		r.requireEdge(p.GroupName)
+		level := p.Level
+		if p.Addon {
+			level = int32(r.count("select coalesce(max((effective->>'level')::int),0) from active_service where uid=$1", u))
+		}
+		require(r.count("select count(*) from nodes n where xp_route(n,$1,$2) and enrolled and not revoked and not maintenance and running and (retired_at is null or retired_at>now()) and heartbeat>now()-interval '45 seconds'", p.GroupName, level) > 0, 409, "offline")
+		r.requireEdge(p.GroupName, level)
 		kind, amount, parent, cycle := r.quote(p)
 		coupon := strings.ToUpper(strings.TrimSpace(f.Coupon))
 		if p.Trial {
@@ -75,7 +79,7 @@ func (r *request) userCommand() M {
 			amount = discount(amount, pct)
 		}
 		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon,kind,parent,cycle)
- select $1,$2,id,to_jsonb(p)||(select jsonb_build_object('reward_pct',reward,'first_only',first_only,'reward_days',reward_days,'renewal_of',(select oid from active_service where uid=$1)) from settings),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle)
+ select $1,$2,id,to_jsonb(p)||(select jsonb_build_object('level',$9::int,'reward_pct',reward,'first_only',first_only,'reward_days',reward_days,'renewal_of',(select oid from active_service where uid=$1)) from settings),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle, level)
 		return M{"id": id}
 	case "cancel":
 		require(r.exec("update orders set status='closed' where uid=$1 and id=$2 and status='pending'", u, f.ID) == 1, 409, "conflict")
@@ -115,13 +119,14 @@ func (r *request) settle(retry bool) M {
 	f := r.in
 	var uid, amount, months, plan int64
 	var status, currency, targetGroup string
+	var level int32
 	var created time.Time
 	var kind string
-	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan,kind,snapshot->>'group_name' from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan, &kind, &targetGroup))
+	check(r.row(`select uid,amount,status,currency,created,(snapshot->>'months')::int,plan,kind,snapshot->>'group_name',coalesce((snapshot->>'level')::int,0) from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &status, &currency, &created, &months, &plan, &kind, &targetGroup, &level))
 	allowed(retry || uid == r.me.ID)
 	// Follow the node -> account lock order used by transfer claims.
 	if !retry && status == "pending" && r.action == "balance" && time.Since(created) < 30*time.Minute {
-		r.requireEdge(targetGroup)
+		r.requireEdge(targetGroup, level)
 	}
 	r.count("select id from accounts where id=$1 for update", uid)
 	if !retry {

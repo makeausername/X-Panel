@@ -151,7 +151,12 @@ const clientKinds = [
   "json",
 ] as const;
 type ClientKind = (typeof clientKinds)[number];
-async function download(kind: ClientKind, secret: string, suffix = "") {
+async function download(
+  kind: ClientKind,
+  secret: string,
+  suffix = "",
+  attempt = 0,
+): Promise<void> {
   const response = await fetch(
     "/api/user/subscription?format=" + kind + suffix,
     {
@@ -162,6 +167,15 @@ async function download(kind: ClientKind, secret: string, suffix = "") {
       signal: AbortSignal.timeout(10000),
     },
   );
+  if (
+    response.status === 409 &&
+    /^&protocol=(vision|reality)(&|$)/.test(suffix) &&
+    attempt < 14
+  ) {
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return download(kind, secret, suffix, attempt + 1);
+  }
   if (
     !response.ok ||
     !response.headers.get("content-type")?.includes("application/octet-stream")
@@ -212,12 +226,18 @@ export function Connect({ s, ask, go }: PageProps) {
       ? "trojan"
       : ["ss", "sip002", "sip008"].includes(client)
         ? "ss"
-        : ["v2ray", "vless"].includes(client)
-          ? "vless"
-          : "";
+        : "";
+  const vlessOnly = ["v2ray", "vless"].includes(client);
+  const native = ["vision", "reality"].includes(protocol);
+  const showNative =
+    native || s.locations?.some((n) => n.native_enabled && n.available);
   const active = fixed || protocol;
   const options = (s.locations ?? []).filter(
-    (n) => n.available && n.stream && (active === "vless" || n.multi),
+    (n) =>
+      n.available &&
+      n.stream &&
+      (!native || n.native_enabled) &&
+      (active === "vless" || n.multi),
   );
   const available = options.filter((n) => !server || n.id === server).length;
   const suffix =
@@ -353,8 +373,14 @@ export function Connect({ s, ask, go }: PageProps) {
               }}
             >
               <option value="vless">{t("protocolDefault")}</option>
-              <option value="trojan">Trojan</option>
-              {client !== "v2rayjson" && (
+              {showNative && !fixed && (
+                <>
+                  <option value="vision">TCP · REALITY + Vision</option>
+                  <option value="reality">TCP · REALITY</option>
+                </>
+              )}
+              {!vlessOnly && <option value="trojan">Trojan</option>}
+              {!vlessOnly && client !== "v2rayjson" && (
                 <option value="ss">Shadowsocks</option>
               )}
             </select>
@@ -383,6 +409,9 @@ export function Connect({ s, ask, go }: PageProps) {
             </select>
           </label>
         </div>
+        {native && (
+          <p className="setupHelp">{t(busy ? "nativeWait" : "nativeHelp")}</p>
+        )}
         {active === "ss" && <p className="setupHelp">{t("protocolSS")}</p>}
       </details>
       {saved?.secret && saved.device === device?.id && saved.url && (

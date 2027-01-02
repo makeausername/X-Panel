@@ -22,7 +22,7 @@ func integrationAction(area, action string) bool {
 			return true
 		}
 		switch action {
-		case "testCode", "shareGroups", "metadata", "cloneNode", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
+		case "testCode", "nodeAccess", "shareGroups", "metadata", "cloneNode", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
 			return true
 		}
 	}
@@ -72,9 +72,9 @@ func (r *request) edgeProbe() {
 	require(r.exec("update nodes set checked=now(),reachable=$1,latency=$2,probe_source='external' where name=$3 and enrolled and not revoked", r.in.Reachable, r.in.Latency, r.reportHost()) == 1, 409, "offline")
 }
 
-func (r *request) requireEdge(group string) {
+func (r *request) requireEdge(group string, level int32) {
 	if r.edge != "" {
-		require(r.count("select count(*) from (select n.id from nodes n where n.name=any(string_to_array($1,',')) and (n.group_name=$2 or $2=any(string_to_array(n.shared_groups,','))) and "+deliverable+" for share) ready", r.edge, group) > 0, 409, "offline")
+		require(r.count("select count(*) from (select n.id from nodes n where n.name=any(string_to_array($1,',')) and xp_route(n,$2,$3) and "+deliverable+" for share) ready", r.edge, group, level) > 0, 409, "offline")
 	}
 }
 

@@ -50,11 +50,12 @@ func syncOnce(path, key string) error {
 		known = agent.Inventory(s.Users)
 	}
 	cpu, free := resources(filepath.Dir(path))
-	build := "0.7.0"
+	build := "0.8.0"
+	public, short, applied := runtimeStatus()
 	if os.Getenv("XP_LINK") == "https" {
 		port = 443
 	}
-	cfg, err := agent.Post("node", key, agent.Report{Name: os.Getenv("XP_EDGE_HOST"), Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	cfg, err := agent.Post("node", key, agent.Report{Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
@@ -73,6 +74,10 @@ func syncOnce(path, key string) error {
 		return err
 	}
 	current.Store(next)
+	if side != nil {
+		side.apply(cfg)
+		side.compat.apply(cfg)
+	}
 	return nil
 }
 func main() {
@@ -144,6 +149,7 @@ func main() {
 		log.Fatal(err)
 	}
 	current.Store(&s)
+	startCompanion(dir, key)
 	socket, err := net.Listen("tcp", bind+os.Getenv("XP_PORT"))
 	if err != nil {
 		log.Fatal(err)

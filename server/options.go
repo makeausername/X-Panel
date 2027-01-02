@@ -32,6 +32,9 @@ func parseOptions(raw, ua string) clientOptions {
 	case "trojan":
 		fixed = "trojan"
 	case "vless", "v2ray":
+		if opt.proto == "vision" || opt.proto == "reality" {
+			break
+		}
 		fixed = "vless"
 	}
 	if fixed != "" {
@@ -41,12 +44,15 @@ func parseOptions(raw, ua string) clientOptions {
 	if opt.proto == "" {
 		opt.proto = "vless"
 	}
-	allowed(opt.proto == "vless" || opt.proto == "trojan" || opt.proto == "ss" && opt.format != "v2rayjson")
+	allowed(opt.proto == "vision" || opt.proto == "reality" || opt.proto == "vless" || opt.proto == "trojan" || opt.proto == "ss" && opt.format != "v2rayjson")
 	return opt
 }
 func (o clientOptions) filter(nodes []M) []M {
 	var out []M
 	for _, n := range nodes {
+		if (o.proto == "reality" || o.proto == "vision") && n["native"] != true {
+			continue
+		}
 		if n["stream"] == true && (o.node == 0 || n["id"] == o.node) && (o.proto == "vless" || n["multi"] == true) {
 			out = append(out, n)
 		}

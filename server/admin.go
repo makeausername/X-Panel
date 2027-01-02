@@ -21,7 +21,7 @@ func (r *request) adminCommand() M {
 		return r.testCode()
 	case "validateSite", "saveSite", "publishSite", "restoreSite":
 		return r.editSite()
-	case "shareGroups", "metadata", "cloneNode", "renewNode":
+	case "nodeAccess", "shareGroups", "metadata", "cloneNode", "renewNode":
 		return r.manageNode()
 	case "catalog", "batch", "issue", "voidCard", "declineRefund":
 		return r.tradeAdmin()
@@ -63,12 +63,13 @@ func (r *request) adminCommand() M {
 		}
 	case "plan":
 		allowed(r.can("ops"))
+		valid(f.Level == nil || (*f.Level >= 0 && *f.Level <= 65535))
 		valid(f.Price > 0 && f.Price <= 100000000 && f.Name != "" && f.En != "" && (f.Currency == "CNY" || f.Currency == "USD") && (f.Months == 1 || f.Months == 3 || f.Months == 12) && f.Quota > 0 && f.Quota < 1e9 && f.Speed > 0 && f.Speed <= 1e6 && f.Devices > 0 && f.Devices <= 1000 && safeCode.MatchString(f.Group))
 		if f.ID == 0 {
-			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name,addon) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.Addon)
+			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name,addon,level) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::int,0)) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.Addon, f.Level)
 			return M{"id": id}
 		}
-		require(r.exec("update plans set name=$1,en=$2,price=$3,currency=$4,months=$5,quota=$6,devices=$7,speed=$8,group_name=$9,revision=revision+1 where id=$10 and revision=$11", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.ID, f.Revision) == 1, 409, "changed")
+		require(r.exec("update plans set name=$1,en=$2,price=$3,currency=$4,months=$5,quota=$6,devices=$7,speed=$8,group_name=$9,level=coalesce($12::int,level),revision=revision+1 where id=$10 and revision=$11", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.ID, f.Revision, f.Level) == 1, 409, "changed")
 	case "publish":
 		allowed(r.can("ops"))
 		valid(r.exec("update plans set active=$1,revision=revision+1 where id=$2", f.Enabled, f.ID) == 1)
@@ -156,7 +157,7 @@ func (r *request) adminCommand() M {
 		require(r.count("select count(*) from samples where node=$1", f.ID) < 100, 409, "limit")
 		allowed(r.can("tech"))
 		valid(f.Amount > 0 && f.Amount < 1000000)
-		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join measured_service s on (s.group_name=n.group_name or s.group_name=any(string_to_array(n.shared_groups,','))) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.units<s.quota*100 and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
+		require(r.exec(`insert into samples(node,uid,mib) select n.id,s.uid,$3 from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) join accounts a on a.id=s.uid where n.id=$1 and s.uid=$2 and not a.suspended and s.units<s.quota*100 and not n.revoked and not n.maintenance and n.heartbeat>now()-interval '45 seconds'`, f.ID, f.UID, f.Amount) == 1, 409, "offline")
 	default:
 		return r.operate()
 	}

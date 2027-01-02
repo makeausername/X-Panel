@@ -692,5 +692,16 @@
   "v2rayjson": "V2Ray JSON profile",
   "routeFormats": "Other file formats",
   "oldProtocol": "This legacy profile only supports VLESS. Reissue it in Devices to use other protocols.",
-  "clearSharing": "Changing the primary group removes this server’s additional group grants."
+  "clearSharing": "Changing the primary group removes this server’s additional group grants.",
+  "serviceLevel": "Plan level (0–65535)",
+  "minLevel": "Minimum level (0–65535)",
+  "allGroups": "All groups",
+  "nodeAccess": "Set access",
+  "nodeAccessHint": "Users must meet the minimum level. Selecting all groups also grants access to qualifying users in other groups.",
+  "coreState": "Runtime",
+  "baseOnly": "Built-in",
+  "corePending": "Additional engines pending sync",
+  "coreSynced": "Built-in, Xray and sing-box synced",
+  "nativeWait": "Waiting for the node to sync your device. This usually takes a few seconds.",
+  "nativeHelp": "Uses native TCP. This test environment allows designated services only. UDP is limited to the internal echo test."
 }

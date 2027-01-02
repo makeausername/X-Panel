@@ -12,14 +12,16 @@ func (r *request) quote(p store.Plan) (kind string, amount int64, parent, cycle 
 	u := r.me.ID
 	var active, oid, price, months, quota, speed, devices int64
 	var currency, group string
+	var level int32
 	var starts, ends, until, anchor time.Time
 	err := r.row(`select plan,oid,currency,group_name,starts,ends,paid_until,cycle_start,
- (effective->>'price')::bigint,(effective->>'months')::int,(effective->>'quota')::bigint,speed,devices from active_service where uid=$1`, u).Scan(&active, &oid, &currency, &group, &starts, &ends, &until, &anchor, &price, &months, &quota, &speed, &devices)
+ (effective->>'price')::bigint,(effective->>'months')::int,(effective->>'quota')::bigint,speed,devices,coalesce((effective->>'level')::int,0) from active_service where uid=$1`, u).Scan(&active, &oid, &currency, &group, &starts, &ends, &until, &anchor, &price, &months, &quota, &speed, &devices, &level)
 	if err == sql.ErrNoRows {
 		require(!p.Addon, 409, "limit")
 		return "subscription", p.Price, nil, nil
 	}
 	check(err)
+	require(p.Addon || p.Level >= level, 409, "otherplan")
 	if p.ID == active && !p.Addon {
 		// A catalog edit must not silently downgrade an early renewal.
 		require(p.Currency == currency && group == p.GroupName && int64(p.Months) == months &&

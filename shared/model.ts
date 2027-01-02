@@ -33,6 +33,7 @@ export interface Plan {
   devices: number;
   speed: number;
   group_name: string;
+  level?: number;
   active: boolean;
   revision: number;
 }
@@ -65,6 +66,7 @@ export interface Service {
   devices: number;
   speed: number;
   group_name: string;
+  level?: number;
 }
 export interface NodeInfo {
   region: string;
@@ -87,7 +89,12 @@ export interface NodeInfo {
   id: number;
   name: string;
   group_name: string;
+  level?: number;
   shared_groups: string;
+  min_level: number;
+  all_groups: boolean;
+  native_ready: boolean;
+  native_enabled: boolean;
   maintenance: boolean;
   revoked: boolean;
   fresh: boolean;
@@ -209,6 +216,7 @@ export interface State {
   locations?: {
     stream?: boolean;
     multi?: boolean;
+    native_enabled?: boolean;
     available: boolean;
     id: number;
     name: string;

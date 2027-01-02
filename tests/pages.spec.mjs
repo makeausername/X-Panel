@@ -145,6 +145,24 @@ for (const scope of ["user", "admin"]) {
           await tab.click();
           await expect(page.locator(".top h1")).toHaveText(title);
           await expect(page.locator(".canvas")).toBeVisible();
+          if (
+            admin &&
+            width === 360 &&
+            language === "en-US" &&
+            (await page
+              .getByRole("button", { name: "Set access", exact: true })
+              .count())
+          ) {
+            await page
+              .getByRole("button", { name: "Set access", exact: true })
+              .first()
+              .click();
+            await expect(page.locator("[name=level]")).toBeVisible();
+            await expect(
+              page.getByRole("checkbox", { name: "All groups" }),
+            ).toBeVisible();
+            await page.keyboard.press("Escape");
+          }
           if (width <= 946) {
             const clipped = await page
               .locator(".tableWrap")
@@ -223,9 +241,24 @@ for (const scope of ["user", "admin"]) {
       await expect(setup.locator(".setupGrid button")).toBeEnabled();
       expect(await retrieve()).toBe(first);
       await setup.getByText("Protocol and server", { exact: true }).click();
-      await setup
-        .getByRole("combobox", { name: "Protocol", exact: true })
-        .selectOption("ss");
+      const transport = setup.getByRole("combobox", {
+        name: "Protocol",
+        exact: true,
+      });
+      if (await transport.locator("option[value=vision]").count()) {
+        await transport.selectOption("vision");
+        const [native] = await Promise.all([
+          page.waitForEvent("download"),
+          setup.locator(".setupGrid button").click(),
+        ]);
+        try {
+          const body = fs.readFileSync(await native.path(), "utf8");
+          expect(body.includes("format=provider&protocol=vision")).toBe(true);
+        } finally {
+          await native.delete();
+        }
+      }
+      await transport.selectOption("ss");
       await setup
         .getByRole("combobox", { name: "Server", exact: true })
         .selectOption({ index: 1 });

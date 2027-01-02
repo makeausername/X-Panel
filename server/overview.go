@@ -21,7 +21,7 @@ func (r *request) extendedState(d M, admin bool) {
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {
-		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.build in ('0.5.0','0.6.0','0.7.0') as stream,n.build='0.7.0' as multi,coalesce("+deliverable+",false) and (s.quota*100-s.units)*1048576>=n.rate as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join measured_service s on (s.group_name=n.group_name or s.group_name=any(string_to_array(n.shared_groups,','))) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.build in ('0.5.0','0.6.0','0.7.0','0.8.0') as stream,n.build in ('0.7.0','0.8.0') as multi,n.native_ready,n.native_key<>'' as native_enabled,n.min_level,coalesce("+deliverable+",false) and (s.quota*100-s.units)*1048576>=n.rate as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
 		return
 	}
 	if r.can("finance audit") {

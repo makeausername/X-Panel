@@ -357,7 +357,7 @@ export function Reports({ s }: PageProps) {
   );
 }
 function supportsClient(n: NodeInfo) {
-  return ["0.5.0", "0.6.0", "0.7.0"].includes(n.build);
+  return ["0.5.0", "0.6.0", "0.7.0", "0.8.0"].includes(n.build);
 }
 export function health(n: NodeInfo) {
   if (n.revoked) return "revoked";
@@ -395,7 +395,7 @@ export function Network(props: PageProps) {
       case "backlog":
         return n.pending + n.backlog > 0;
       case "multiOnly":
-        return n.build === "0.7.0";
+        return ["0.7.0", "0.8.0"].includes(n.build);
       case "streamLegacy":
         return !supportsClient(n);
       default:
@@ -460,12 +460,26 @@ export function Network(props: PageProps) {
                 ["version", n.build || "—"],
                 [
                   "groupAccess",
-                  [n.group_name, n.shared_groups].filter(Boolean).join(", "),
+                  (n.all_groups
+                    ? t("allGroups")
+                    : [n.group_name, n.shared_groups]
+                        .filter(Boolean)
+                        .join(", ")) +
+                    " · ≥ L" +
+                    n.min_level,
+                ],
+                [
+                  "coreState",
+                  !n.native_enabled
+                    ? t("baseOnly")
+                    : !n.fresh || !n.native_ready
+                      ? t("corePending")
+                      : t("coreSynced"),
                 ],
                 [
                   "clientProfiles",
                   t(
-                    n.build === "0.7.0"
+                    ["0.7.0", "0.8.0"].includes(n.build)
                       ? "multiReady"
                       : supportsClient(n)
                         ? "streamReady"
@@ -514,6 +528,26 @@ export function Network(props: PageProps) {
               (!n.revoked ||
                 (s.integration && s.edgeHosts?.includes(n.name))) && (
                 <div className="actions">
+                  {!n.revoked && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        ask({
+                          title: "nodeAccess",
+                          action: "nodeAccess",
+                          hint: n.name + " · " + t("nodeAccessHint"),
+                          data: { id: n.id, revision: n.revision },
+                          fields: [
+                            ["level", "minLevel", n.min_level, "number"],
+                            ["enabled", "allGroups", n.all_groups, "checkbox"],
+                            pass,
+                          ],
+                        })
+                      }
+                    >
+                      {t("nodeAccess")}
+                    </Button>
+                  )}
                   {!n.revoked && (
                     <Button
                       variant="outline"

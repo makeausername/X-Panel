@@ -692,5 +692,16 @@
   "v2rayjson": "V2Ray JSON 配置",
   "routeFormats": "其他文件格式",
   "oldProtocol": "此设备的旧配置仅支持 VLESS。需要其他协议时，请在设备管理中重新签发。",
-  "clearSharing": "更改主组将取消此节点的其他套餐组授权。"
+  "clearSharing": "更改主组将取消此节点的其他套餐组授权。",
+  "serviceLevel": "套餐等级（0–65535）",
+  "minLevel": "最低等级（0–65535）",
+  "allGroups": "所有分组",
+  "nodeAccess": "设置接入范围",
+  "nodeAccessHint": "达到最低等级的用户可使用本节点。勾选所有分组会同时开放给其他分组中符合等级的用户。",
+  "coreState": "运行内核",
+  "baseOnly": "内置内核",
+  "corePending": "扩展内核等待同步",
+  "coreSynced": "内置、Xray 和 sing-box 已同步",
+  "nativeWait": "正在等待节点同步设备，通常需要几秒。",
+  "nativeHelp": "使用原生 TCP。测试环境仅允许指定服务，UDP 仅支持内部回显测试。"
 }

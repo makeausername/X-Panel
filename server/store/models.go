@@ -25,4 +25,5 @@ type Plan struct {
 	Stock      int32
 	PerUser    int32
 	Trial      bool
+	Level      int32
 }

@@ -26,6 +26,9 @@ type Report struct {
 	Port, Latency, Memory, Backlog, Device int64
 	Direction                              string `json:",omitempty"`
 	Build, Token                           string
+	NativeKey                              string `json:",omitempty"`
+	NativeSID                              string `json:",omitempty"`
+	AppliedSet                             string `json:",omitempty"`
 	Sample
 	Revision           int64
 	Running, Reachable bool
@@ -36,9 +39,13 @@ type User struct {
 	Credential                     *string
 	DeviceKeys                     map[int64]string `json:"deviceKeys,omitempty"`
 }
+type Native struct{ Raw, Vision, Proof string }
+
 type Config struct {
-	Scope       int64 `json:",omitempty"`
-	Bytes       int64 `json:",omitempty"`
+	Native      []Native `json:",omitempty"`
+	NativeSet   string   `json:",omitempty"`
+	Scope       int64    `json:",omitempty"`
+	Bytes       int64    `json:",omitempty"`
 	Delta       bool
 	Removed     []int64
 	Batch       string

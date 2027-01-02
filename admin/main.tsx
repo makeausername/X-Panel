@@ -111,6 +111,7 @@ function Admin(props: PageProps) {
         ["devices", "devicesN", p?.devices ?? 3, "number"],
         ["speed", "speed", p?.speed ?? 100, "number"],
         ["group", "group", p?.group_name ?? "default"],
+        ["level", "serviceLevel", p?.level ?? 0, "number"],
         ...(!p ? [["addon", "additional", false, "checkbox"] as Field] : []),
       ],
     });
@@ -290,7 +291,7 @@ function Admin(props: PageProps) {
               p.addon ? t("pack") : p.months,
               dataSize(p.quota),
               p.devices,
-              p.group_name,
+              p.group_name + " · L" + (p.level ?? 0),
               <Badge label={p.active ? "onSale" : "offSale"} />,
               can("ops") && (
                 <div className="actions">
@@ -602,7 +603,7 @@ function Admin(props: PageProps) {
                 s.services?.map((v) => [
                   v.uid,
                   bilingual(v.name, v.en),
-                  v.group_name,
+                  v.group_name + " · L" + (v.level ?? 0),
                   dataSize(v.billed ?? v.used),
                   date(v.ends),
                 ]) ?? []

@@ -55,6 +55,9 @@ var downloadSchema string
 //go:embed migrations/012_groups.sql
 var groupSchema string
 
+//go:embed migrations/013_levels.sql
+var levelSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -84,8 +87,10 @@ type fields struct {
 	FirstOnly  *bool
 	RewardDays *int
 
-	CpuMs, DiskFree int64
-	Known           map[int64]string
+	CpuMs, DiskFree                  int64
+	Known                            map[int64]string
+	Level                            *int
+	NativeKey, NativeSID, AppliedSet string
 
 	Port, Latency, Memory, Backlog int64
 	Build                          string

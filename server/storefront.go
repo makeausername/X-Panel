@@ -241,7 +241,7 @@ func (r *request) siteData(d design, studio bool) M {
 		out["articles"] = r.list("select id,name,en,body,body_en from articles where active order by id desc limit 100")
 	}
 	if studio || !slices.Contains(d.Hidden, "coverage") {
-		out["regions"] = r.list("select distinct region from nodes where region<>'' and enrolled and not revoked and not maintenance and (retired_at is null or retired_at>now()) and group_name in(select group_name from plans where active and not addon and segment='') order by region limit 80")
+		out["regions"] = r.list("select distinct region from nodes n where region<>'' and enrolled and not revoked and not maintenance and (retired_at is null or retired_at>now()) and exists(select 1 from plans p where p.active and not p.addon and p.segment='' and xp_route(n,p.group_name,p.level)) order by region limit 80")
 	}
 	if studio || !slices.Contains(d.Hidden, "status") {
 		out["health"] = r.list(`select case when count(*)=0 then 'unknown' when bool_or(not running or applied<>revision or (heartbeat<now()-interval '45 seconds') or (checked>now()-interval '45 seconds' and not reachable)) then 'degraded' when bool_and(coalesce(heartbeat>now()-interval '45 seconds' and checked>now()-interval '45 seconds' and reachable,false)) then 'normal' else 'unknown' end as state from nodes where enrolled and not maintenance and not revoked and (retired_at is null or retired_at>now())`)

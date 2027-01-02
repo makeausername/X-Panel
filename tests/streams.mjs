@@ -45,10 +45,30 @@ async function direct(id, host = "xp.test") {
   });
 }
 
-async function proxy(port) {
+async function proxy(port, socks) {
   const socket = createConnection(port, "127.0.0.1");
   socket.setTimeout(8000, () => socket.destroy(new Error("client timeout")));
   await once(socket, "connect");
+  if (socks) {
+    socket.write(Buffer.from([5, 1, 0]));
+    const [auth] = await once(socket, "data");
+    assert.equal(auth[1], 0);
+    socket.write(
+      Buffer.concat([
+        Buffer.from([5, 1, 0, 3, 7]),
+        Buffer.from("xp.test"),
+        Buffer.from([0, 80]),
+      ]),
+    );
+    const [reply] = await once(socket, "data");
+    assert.equal(reply[1], 0);
+    const data = [];
+    socket.on("data", (d) => data.push(d));
+    socket.write(message);
+    await once(socket, "end");
+    socket.destroy();
+    return Buffer.concat(data);
+  }
   const chunks = [];
   socket.on("data", (d) => chunks.push(d));
   const done = once(socket, "end");
@@ -71,17 +91,62 @@ async function proxy(port) {
 }
 
 // Optional verified vendor executables. Never check binaries or device files in.
-async function runCore(exe, kind, text) {
+import { createSocket } from "node:dgram";
+import { randomBytes } from "node:crypto";
+async function udpEcho(port) {
+  const ctrl = createConnection(port, "127.0.0.1");
+  const udp = createSocket("udp4");
+  const timer = setTimeout(() => {
+    ctrl.destroy();
+    udp.close();
+  }, 7000);
+  try {
+    await once(ctrl, "connect");
+    ctrl.write(Buffer.from([5, 1, 0]));
+    const [methods] = await once(ctrl, "data");
+    assert.ok(methods[1] === 0);
+    ctrl.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
+    const [reply] = await once(ctrl, "data");
+    assert.ok(reply[1] === 0 && reply.length >= 10);
+    const data = randomBytes(24);
+    const msg = Buffer.concat([
+      Buffer.from([0, 0, 0, 1, 192, 0, 2, 1, 20, 180]),
+      data,
+    ]);
+    udp.send(msg, reply.readUInt16BE(reply.length - 2), "127.0.0.1");
+    const [packet] = await Promise.race([
+      once(udp, "message"),
+      once(udp, "close"),
+    ]);
+    assert.ok(packet?.subarray(-24).equals(data), "UDP test echo");
+    console.log("PASS controlled UDP echo");
+    return 48;
+  } finally {
+    clearTimeout(timer);
+    ctrl.destroy();
+    try {
+      udp.close();
+    } catch {}
+  }
+}
+async function runCore(exe, kind, text, udp) {
   const home = mkdtempSync(resolve(".local/verify/stream-"));
   let p;
   try {
     const file = join(home, kind === "mihomo" ? "config.yaml" : "config.json");
     writeFileSync(file, text, { mode: 0o600, flag: "wx" });
-    const cmd = kind === "mihomo" ? ["-d", home, "-f", file] : ["-c", file];
+    const cmd =
+      kind === "mihomo"
+        ? ["-d", home, "-f", file]
+        : kind === "xray"
+          ? ["-format", "json", "-config", file]
+          : ["-c", file];
     const opts = { cwd: home, windowsHide: true, stdio: "ignore" };
     const tested = spawnSync(
       exe,
-      [kind === "mihomo" ? "-t" : "check", ...cmd],
+      kind === "xray"
+        ? ["run", "-test", ...cmd]
+        : [kind === "mihomo" ? "-t" : "check", ...cmd],
       { ...opts, timeout: 18000 },
     );
     assert.equal(tested.status, 0, kind + " profile validation");
@@ -90,10 +155,10 @@ async function runCore(exe, kind, text) {
       await wait(300);
       assert.equal(p.exitCode, null, kind + " startup");
       try {
-        const b = await proxy(2080);
+        const b = await proxy(2080, kind === "xray");
         checkHealth(b);
         console.log("PASS", kind, "config, TCP and HTTP response");
-        return b.length;
+        return b.length + (udp ? await udpEcho(2080) : 0);
       } catch (e) {
         if (e.code !== "ECONNREFUSED") throw e;
       }
@@ -211,14 +276,63 @@ export async function verifyStreams({ feed, user, eventually, device }) {
   assert.ok(raw.length > 2 && raw[0] === 0 && raw[1] === 0);
   checkHealth(raw.subarray(2));
   let bytes = raw.length - 2 + message.length;
-  for (const [exe, kind, text] of [
+  const native = [];
+  if (process.env.XP_XRAY) {
+    await eventually(async () => {
+      const res = await fetch(feed.url + "?format=sing-box&protocol=vision", {
+        headers: { Authorization: "Bearer " + feed.secret },
+      });
+      await res.body?.cancel();
+      return res.ok;
+    });
+    for (const mode of ["reality", "vision"]) {
+      const suffix = "&protocol=" + mode;
+      const link = new URL(
+        (await read("vless" + suffix)).trim().split("\n")[0],
+      );
+      assert.equal(link.searchParams.get("security"), "reality");
+      assert.equal(
+        link.searchParams.get("flow"),
+        mode === "vision" ? "xtls-rprx-vision" : null,
+      );
+      const config = await read("v2rayjson" + suffix);
+      const tested = spawnSync(
+        process.env.XP_XRAY,
+        ["run", "-test", "-format", "json", "-config", "stdin:"],
+        { input: config, windowsHide: true, timeout: 10000 },
+      );
+      assert.equal(tested.status, 0, "Xray validation " + mode);
+      native.push(
+        [process.env.XP_XRAY, "xray", config, true, mode],
+        [
+          process.env.XP_MIHOMO,
+          "mihomo",
+          await read("mihomo" + suffix),
+          true,
+          mode,
+        ],
+        [
+          process.env.XP_SINGBOX,
+          "sing-box",
+          await read("sing-box" + suffix),
+          true,
+          mode,
+        ],
+      );
+    }
+  } else await read("sing-box&protocol=vision", 409);
+  for (const [exe, kind, text, udp, mode] of [
+    ...native,
     [process.env.XP_MIHOMO, "mihomo", yaml],
     [process.env.XP_MIHOMO, "mihomo", live],
     [process.env.XP_SINGBOX, "sing-box", sing],
     [process.env.XP_SINGBOX, "sing-box", trojan],
     [process.env.XP_MIHOMO, "mihomo", ss],
   ]) {
-    if (exe) bytes += message.length + (await runCore(exe, kind, text));
+    if (exe) {
+      console.log("Testing", kind, mode || "WS");
+      bytes += message.length + (await runCore(exe, kind, text, udp));
+    }
   }
   const usage = async () =>
     (await user()).usage.filter(

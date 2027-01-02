@@ -38,8 +38,7 @@ func (r *request) claim(identity string, stream bool) M {
 	}
 	valid(f.Bytes >= 0 && f.Bytes <= 1<<20)
 	var node, rate, capacity int64
-	var group string
-	allowed(r.row("select id,concat_ws(',',group_name,nullif(shared_groups,'')),rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &group, &rate, &capacity) == nil)
+	allowed(r.row("select id,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &rate, &capacity) == nil)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
 	var transportKey string
@@ -50,7 +49,7 @@ func (r *request) claim(identity string, stream bool) M {
 	} else {
 		allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
 	}
-	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and group_name=any(string_to_array($2,',')) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, group, f.Device).Scan(&speed, &available) == nil)
+	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, node, f.Device).Scan(&speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
 	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
 	room := (available - pending) / rate
@@ -114,9 +113,10 @@ func (r *request) profile() M {
 	valid(f.Kind == "json" || f.Kind == "yaml")
 	var port int
 	var name, group string
+	var tier int32
 	var ends time.Time
-	allowed(r.row("select n.port,n.name,s.ends,s.group_name from nodes n join measured_service s on (s.group_name=n.group_name or s.group_name=any(string_to_array(n.shared_groups,','))) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group) == nil)
-	r.requireEdge(group)
+	allowed(r.row("select n.port,n.name,s.ends,s.group_name,coalesce((s.effective->>'level')::int,0) from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group, &tier) == nil)
+	r.requireEdge(group, tier)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, f.Node) == 1, 409, "offline")
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", u) == 0)
 	r.count("select id from accounts where id=$1 for update", u)
@@ -145,6 +145,9 @@ func (r *request) manageNode() M {
 	allowed(r.can("tech"))
 	r.reauth()
 	switch r.action {
+	case "nodeAccess":
+		valid(f.Level != nil && *f.Level >= 0 && *f.Level <= 65535)
+		require(r.exec("update nodes set min_level=$1,all_groups=$2,revision=revision+1 where id=$3 and revision=$4 and not revoked", *f.Level, f.Enabled, f.ID, f.Revision) == 1, 409, "changed")
 	case "shareGroups":
 		var primary string
 		require(r.row("select group_name from nodes where id=$1 and revision=$2 and not revoked for update", f.ID, f.Revision).Scan(&primary) == nil, 409, "changed")
@@ -167,7 +170,7 @@ func (r *request) manageNode() M {
 		token := random(32)
 		if r.action == "cloneNode" {
 			valid(len(f.Name) > 0 && len(f.Name) < 80 && (r.edge == "" || r.allowsEdge(f.Name)))
-			id := r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity from nodes where id=$3 and not revoked returning id", f.Name, hash(token), f.ID)
+			id := r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity,min_level) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity,min_level from nodes where id=$3 and not revoked returning id", f.Name, hash(token), f.ID)
 			return M{"secret": token, "id": id}
 		} else {
 			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,revoked=false,heartbeat=null,checked=null,port=0,running=false,revision=revision+1 where id=$2 and name<>'Local 01' and (not revoked or name=any(string_to_array($3,','))) and not exists(select 1 from transfers where node=$2 and completed is null and expires>now())", hash(token), f.ID, r.edge) == 1, 409, "changed")

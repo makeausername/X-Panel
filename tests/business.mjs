@@ -123,6 +123,7 @@ try {
   const item = await admin("plan", {
     name: "运营验证",
     en: "Business",
+    level: 2,
     price: 1234,
     months: 1,
     quota: 10,
@@ -137,6 +138,7 @@ try {
   const stale = await user("order", { ...req, key: randomUUID() });
   await setPolicy({ firstOnly: true, rewardDays: 30, inviteOnly: true });
   await Promise.all([user("pay", order), user("pay", order)]);
+  assert.equal((await user()).services[0].level, 2);
   await user("pay", stale, 409);
   await user("cancel", stale);
   assert.equal((await parent()).rewardTotals[0].total, 123);
@@ -262,6 +264,28 @@ try {
   assert.equal(paid.cycle_start, state.services[0].cycle_start);
   await admin("refund", { ...order, note: "wrong order", ...pw }, 409);
   await admin("refund", { ...renewal, note: "return", ...pw });
+  const update = {
+    id: item.id,
+    revision: 1,
+    en: "Business",
+    name: "运营验证",
+    price: 1234,
+    months: 1,
+    quota: 10,
+    devices: 3,
+    speed: 100,
+    group: "default",
+    currency: "USD",
+    ...pw,
+  };
+  await admin("plan", { ...update, level: 1 });
+  assert.equal((await user()).services[0].level, 2);
+  await user("order", { ...req, revision: 2, key: randomUUID() }, 409);
+  await admin("plan", { ...update, revision: 2 });
+  assert.equal((await user()).plans.find((p) => p.id === item.id).level, 1);
+  console.log(
+    "PASS service level snapshot, implicit downgrade denied and legacy edit",
+  );
   const replay = await verifyStreams({ feed, user, eventually, device });
   await user("revokeDevice", { password, device });
   await user("feed", { device, password, kind: "resume" }, 403);

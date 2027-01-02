@@ -13,7 +13,12 @@ import sys
 if len(set(sys.argv[1:])) != 3 or not all(map(domain,sys.argv[1:])):
     sys.exit("域名错误 / Invalid domains")
 PY
-dc(){ docker compose --env-file /dev/null -p xp-edge-test -f node.yaml "$@"; }
+files=(-f node.yaml)
+if [[ ${XP_NATIVE:-0} = 1 ]]; then
+   python3 -B runtime.py check
+   files+=(-f native.yaml)
+fi
+dc(){ docker compose --env-file /dev/null -p xp-edge-test "${files[@]}" "$@"; }
 validate_gateway(){
    local image
    dc config --quiet

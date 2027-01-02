@@ -1,0 +1,9 @@
+services:
+  node:
+    environment:
+      XP_BOX: /opt/xray/sing-box
+      XP_XRAY: /opt/xray/xray
+      GOMAXPROCS: "2"
+    volumes:
+      - "${XP_HOME:?}/runtime:/opt/xray:ro"
+    ports: ["8443:8443/tcp", "8444:8444/tcp"]

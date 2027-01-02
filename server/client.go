@@ -49,6 +49,15 @@ func renderClient(nodes []M, opt clientOptions, secret string, device int64, met
 		}
 		tag := fmt.Sprintf("XP-%d", node["id"])
 		names = append(names, tag)
+		if proto == "vision" || proto == "reality" {
+			entry, link := nativeEntry(format, proto, secret, tag, host, node)
+			if entry != nil {
+				entries = append(entries, entry)
+			} else {
+				links = append(links, link)
+			}
+			continue
+		}
 		id := node["id"].(int64)
 		path := "/connect"
 		if proto != "vless" {
@@ -162,7 +171,7 @@ func renderClient(nodes []M, opt clientOptions, secret string, device int64, met
 			result[k] = v
 		}
 		if format == "v2rayjson" {
-			result = M{"outbounds": entries, "inbounds": []M{{"listen": "127.0.0.1", "port": 2080, "protocol": "socks", "settings": M{"auth": "noauth", "udp": false}}}}
+			result = M{"outbounds": entries, "inbounds": []M{{"listen": "127.0.0.1", "port": 2080, "protocol": "socks", "settings": M{"auth": "noauth", "udp": proto == "vision" || proto == "reality"}}}}
 		}
 		data, err = json.MarshalIndent(result, "", "  ")
 		check(err)
@@ -190,6 +199,7 @@ func (r *request) exportClient(data M, opt clientOptions, secret string) {
 			if format == "json" {
 				up := data["upload_bytes"].(int64)
 				metadata["version"] = 4
+				metadata["class"] = data["level"]
 				metadata["sub_name"] = "X-Panel"
 				metadata["class_expire_date"] = data["paid_until"]
 				metadata["total_traffic"] = total

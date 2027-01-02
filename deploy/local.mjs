@@ -130,7 +130,14 @@ for (let i = 0; i < 80; i++) {
   if (i === 79) await close(1);
   await sleep(250);
 }
-run("node", { XP_NODE: node, XP_PORT, XP_DATA: resolve(dir, "node-state") });
+run("node", {
+  ...(test && process.env.XP_XRAY
+    ? { XP_XRAY: process.env.XP_XRAY, XP_BOX: process.env.XP_BOX }
+    : {}),
+  XP_NODE: node,
+  XP_PORT,
+  XP_DATA: resolve(dir, "node-state"),
+});
 run("probe", { XP_PROBE: probe, XP_PORT });
 const runId = randomBytes(16).toString("hex");
 writeFileSync(resolve(dir, "runner"), runId);

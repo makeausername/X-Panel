@@ -294,7 +294,7 @@ class Lifecycle(unittest.TestCase):
                 call(site, "/sync/v1/node", 403, {}, bearer=key)
                 for action in ("registration", "payments"):
                     manage(action, enabled=True)
-                plan = manage("plan", name="Test", en="Test", group="default", price=100,
+                plan = manage("plan", name="Test", en="Test", group="default", level=2, price=100,
                               currency="USD", months=1, quota=20, devices=2, speed=100)
                 manage("testCode", 400, email="test@example.com", purpose="register")
                 addr = "test@example.invalid"
@@ -361,6 +361,21 @@ class Lifecycle(unittest.TestCase):
                 share(shared["revision"],"")
                 self.assertFalse(resync()["users"])
                 sync("stream",extra_key,403,token=credential,bytes=1)
+                def access(rev, level, enabled=True, status=200):
+                    manage("nodeAccess", status, id=extra["id"], revision=rev, level=level, enabled=enabled)
+                original = resync()["revision"]
+                access(original,65536,status=400)
+                access(original,-1,status=400)
+                access(original,1)
+                access(original,0,status=409)
+                for level in (2,3,0):
+                    active = resync()
+                    self.assertTrue(active["users"] if level != 0 else not active["users"])
+                    allowed = level != 0
+                    self.assertEqual(len(read_feed()["nodes"]), 2 if allowed else 1)
+                    sync("stream",extra_key,200 if allowed else 403,token=credential)
+                    access(active["revision"],level,level != 0)
+                self.assertFalse(resync()["users"])
                 manage("reconfigure",id=extra["id"],group="default")
                 resync()
                 reserve = sync("stream",key,token=credential,bytes=400,direction="download")

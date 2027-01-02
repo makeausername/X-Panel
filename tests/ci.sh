@@ -49,9 +49,14 @@ npm test
 node tests/store.mjs
 node tests/recovery.mjs
 stop
+python3 -B deploy/stage/runtime.py install
+export XP_BOX="$PWD/.local/runtime/sing-box"
+export XP_XRAY="$PWD/.local/runtime/xray"
+go test -tags=nomsgpack -count=1 ./node -run TestCompanionConfig
 start --test verify
 node tests/business.mjs
 stop
+unset XP_XRAY XP_BOX
 start --fresh first-run-ci
 node tests/onboarding.mjs
 stop
