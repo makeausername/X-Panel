@@ -47,7 +47,7 @@ export function platform(): OS {
 }
 
 type Method = "open" | "copy" | "qr" | "download";
-type Client = ClientKind | "shadowrocket" | "v2rayng";
+type Client = ClientKind | "shadowrocket" | "v2rayng" | "auto";
 type Ticket = {
   device: number;
   url: string;
@@ -55,23 +55,6 @@ type Ticket = {
   expires: number;
   scope: string;
 };
-// Only numeric device IDs are remembered. The server always verifies ownership.
-const slots = new Map<string, number>();
-function savedSlot(name: string) {
-  try {
-    return Number(localStorage.getItem(name)) || slots.get(name);
-  } catch {
-    return slots.get(name);
-  }
-}
-function rememberSlot(name: string, id: number) {
-  slots.set(name, id);
-  try {
-    localStorage.setItem(name, String(id));
-  } catch {
-    /* Private mode can disallow storage. */
-  }
-}
 const recommended = (os: OS): Client =>
   os === "iOS" ? "sing-box" : "mihomo-live";
 function targetApp(os: OS, app: Client) {
@@ -83,6 +66,7 @@ function targetApp(os: OS, app: Client) {
         : os === "iOS"
           ? "Mihomo"
           : "Clash Verge Rev";
+  if (app === "auto") return t("universalLink");
   if (app === "shadowrocket") return "Shadowrocket";
   if (app === "v2rayng") return "v2rayNG";
   return t(app);
@@ -101,23 +85,6 @@ function appLink(os: OS, app: Client, url: string, name: string) {
   return "";
 }
 
-// The public locator is never accepted for authentication or subscriptions.
-const fallback = new Map<string, string>();
-function locator(uid: number) {
-  const name = "xp.locator." + uid;
-  const id = () => crypto.randomUUID().replaceAll("-", "");
-  try {
-    let key = localStorage.getItem(name);
-    if (!key || !/^[a-f0-9]{32}$/.test(key)) {
-      key = id();
-      localStorage.setItem(name, key);
-    }
-    return key;
-  } catch {
-    if (!fallback.has(name)) fallback.set(name, id());
-    return fallback.get(name)!;
-  }
-}
 async function fetchImport(link: string, native: boolean, signal: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(link, {
@@ -185,7 +152,9 @@ export function Connect({ s, ask, go }: PageProps) {
   const osLabel = (v: OS) =>
     v === "Router" ? t("routerOS") : v === "iOS" ? "iOS / iPadOS" : v;
   const client: ClientKind =
-    app === "shadowrocket" || app === "v2rayng" ? "v2ray" : app;
+    app === "auto" || app === "shadowrocket" || app === "v2rayng"
+      ? "v2ray"
+      : app;
   const fixed =
     client === "trojan"
       ? "trojan"
@@ -208,13 +177,13 @@ export function Connect({ s, ask, go }: PageProps) {
   const target = os + "/" + manual;
   const scope = [target, app, active, server].join("/");
   const current = ticket?.scope === scope ? ticket : undefined;
-  const slotName = "xp.slot." + s.me![0].id + "." + os;
-  const known = devices.some((d) => d.id === savedSlot(slotName));
+  const primary = devices.find((d) => d.sub_primary);
   const reuse = devices.filter((x) => x.reusable || !x.issued);
-  const full = devices.length >= a.devices && !known && !manual && !current;
+  const full = devices.length >= a.devices && !primary && !manual && !current;
   const ok =
     !!available &&
     !s.me?.[0].suspended &&
+    !s.me?.[0].subscription_paused &&
     !full &&
     (!manual || reuse.some((d) => d.id === manual));
   const Icon =
@@ -230,6 +199,7 @@ export function Connect({ s, ask, go }: PageProps) {
       : os === "Android"
         ? ["v2rayng" as const]
         : []),
+    "auto",
     ...clientKinds.filter((k) => k !== recommended(os)),
   ];
   const canOpen = !!appLink(os, app, "", "");
@@ -312,15 +282,14 @@ export function Connect({ s, ask, go }: PageProps) {
     const data = {
       device: manual,
       platform: os,
-      key: locator(s.me![0].id),
-      kind: client,
+      kind: app,
       transport: active,
       node: server,
     };
     const done = (result: Result, verified: boolean) => {
       if (!mounted.current) return;
       if (
-        !result.url?.startsWith(location.origin + "/api/user/import/") ||
+        !result.url?.startsWith(location.origin + "/sub/") ||
         !result.device ||
         !result.qr ||
         !result.ttl
@@ -335,7 +304,6 @@ export function Connect({ s, ask, go }: PageProps) {
         expires: Date.now() + result.ttl * 1000 - 2000,
         scope,
       };
-      if (!manual) rememberSlot(slotName, value.device);
       keep(value);
       if (verified)
         unlock({ target, device: value.device, until: value.expires });
@@ -344,7 +312,7 @@ export function Connect({ s, ask, go }: PageProps) {
     function verify() {
       ask({
         title: "verifyImport",
-        action: "prepareImport",
+        action: "prepareSubscription",
         fields: [pass],
         hint:
           osLabel(os) +
@@ -362,7 +330,7 @@ export function Connect({ s, ask, go }: PageProps) {
     }
     if (proof?.target === target && proof.until > Date.now()) {
       pending(true);
-      void call("prepareImport", {
+      void call("prepareSubscription", {
         ...data,
         device: proof.device,
         accepted: true,
@@ -385,6 +353,9 @@ export function Connect({ s, ask, go }: PageProps) {
         </Button>
       }
     >
+      {s.me?.[0].subscription_paused && (
+        <p role="status">{t("subscriptionPaused")}</p>
+      )}
       <div className="setupGrid connectionChoices">
         <label>
           <span>
@@ -532,7 +503,10 @@ export function Connect({ s, ask, go }: PageProps) {
                 "{hours}",
                 String(s.settings[0].refresh_hours),
               )
-            : t("staticNote")}
+            : t("staticNote").replace(
+                "{hours}",
+                String(s.settings[0].refresh_hours),
+              )}
       </p>
       <p className="setupHelp">
         {current
@@ -557,6 +531,7 @@ export function Connect({ s, ask, go }: PageProps) {
               {reuse.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.label}
+                  {d.sub_primary ? " · " + t("primaryProfile") : ""}
                 </option>
               ))}
             </select>
@@ -631,6 +606,30 @@ export function Connect({ s, ask, go }: PageProps) {
           {t("lineList")}
         </Button>
       </div>
+      <details className="advanced">
+        <summary>{t("managePrivateLinks")}</summary>
+        <p>{t("resetAllHelp")}</p>
+        <Button
+          variant="danger"
+          disabled={busy}
+          data-reset-subscription="all"
+          onClick={() =>
+            ask({
+              action: "resetSubscription",
+              title: "resetAllLinks",
+              fields: [pass],
+              hint: t("resetAllHelp"),
+              after: () => {
+                clear();
+                unlock(undefined);
+                show("linksReset");
+              },
+            })
+          }
+        >
+          {t("resetAllLinks")}
+        </Button>
+      </details>
       <details className="advanced">
         <summary>
           <QrCode size={16} />

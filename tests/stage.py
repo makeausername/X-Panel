@@ -162,7 +162,7 @@ class Lifecycle(unittest.TestCase):
                     )
                     r = c.getresponse()
                     data = r.read()
-                    self.assertEqual(r.status, expected, path)
+                    self.assertEqual(r.status, expected, "private subscription" if path.startswith("/sub/") else path)
                     return data, r
                 finally:
                     c.close()
@@ -340,6 +340,21 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(entries[0]["server"], hosts[0])
                 self.assertTrue(entries[0]["tls"]["enabled"])
                 credential = entries[0]["uuid"].replace("-", "")
+                remote = act("prepareSubscription", password=password, platform="iOS", kind="singbox", transport="vless", device=device)
+                path = remote["url"].removeprefix("https://" + portal)
+                self.assertTrue(path.startswith("/sub/"))
+                self.assertTrue(json.loads(call(portal, path)[0]) == config)
+                for wrong in {admin, site, api} - {portal}:
+                    if wrong:
+                        call(wrong, path, 403)
+                manage("pauseSubscription", id=state()["me"][0]["id"], enabled=True, note="pause")
+                call(portal, path, 403)
+                manage("pauseSubscription", id=state()["me"][0]["id"], enabled=False, note="resume")
+                call(portal, path)
+                sync("probe", probe, reachable=False, name=hosts[0], port=443, latency=5)
+                call(portal, path, 409)
+                sync("probe", probe, reachable=True, name=hosts[0], port=443, latency=5)
+                self.assertTrue(json.loads(call(portal, path)[0]) == config)
                 call(portal, endpoint+"?format=trojan", 409, bearer=feed["secret"])
                 manage("reconfigure", id=extra["id"], group="isolated")
                 def resync():
@@ -405,6 +420,7 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(len(state()["usage"]),2)
                 act("remove",id=tablet)
                 act("credential",password=password)
+                call(portal, path, 403)
                 sync("claim",key,403,device=device,token=profile["token"])
                 act("requestRefund",id=oid,note="integration")
                 manage("refund",id=oid,note="integration")

@@ -211,6 +211,11 @@ func (r *request) exportClient(data M, opt clientOptions, secret string) {
 				metadata["used_download_traffic"] = used - up
 				root := r.portalOrigin() + "/api/user/subscription?format="
 				metadata["sub_url"] = M{"sing-box": root + "singbox" + opt.suffix(), "clash": root + "clash" + opt.suffix()}
+				if token := r.c.Param("token"); token != "" {
+					base := r.portalOrigin() + "/sub/" + token + "/"
+					suffix := strings.Replace(opt.suffix(), "&", "?", 1)
+					metadata["sub_url"] = M{"sing-box": base + "singbox" + suffix, "clash": base + "clash" + suffix}
+				}
 			}
 		}
 		body, ext = renderClient(data["nodes"].([]M), opt, secret, data["device"].(int64), metadata)

@@ -112,41 +112,47 @@ async function snapshot() {
     const data = {
       version: (
         await c.query(
-          "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='devices' and column_name='import_digest') as ready",
+          "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='devices' and column_name='sub_digest') as ready",
         )
       ).rows[0].ready
-        ? 11
+        ? 12
         : (
               await c.query(
-                "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='orders' and column_name='part_paid') as ready",
+                "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='devices' and column_name='import_digest') as ready",
               )
             ).rows[0].ready
-          ? 10
+          ? 11
           : (
                 await c.query(
-                  "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='nodes' and column_name='min_level') as ready",
+                  "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='orders' and column_name='part_paid') as ready",
                 )
               ).rows[0].ready
-            ? 9
+            ? 10
             : (
                   await c.query(
-                    "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='nodes' and column_name='shared_groups') as ready",
+                    "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='nodes' and column_name='min_level') as ready",
                   )
                 ).rows[0].ready
-              ? 8
-              : downloads
-                ? 7
-                : streams
-                  ? 6
-                  : sized
-                    ? 5
-                    : ops
-                      ? 4
-                      : live
-                        ? 3
-                        : modern
-                          ? 2
-                          : 1,
+              ? 9
+              : (
+                    await c.query(
+                      "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='nodes' and column_name='shared_groups') as ready",
+                    )
+                  ).rows[0].ready
+                ? 8
+                : downloads
+                  ? 7
+                  : streams
+                    ? 6
+                    : sized
+                      ? 5
+                      : ops
+                        ? 4
+                        : live
+                          ? 3
+                          : modern
+                            ? 2
+                            : 1,
       tables: {},
     };
     for (const n of ops ? tables : live ? v3 : modern ? v2 : legacy) {
@@ -187,7 +193,7 @@ async function verify() {
           ? v3
           : tables;
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(data.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -221,6 +227,7 @@ async function verify() {
       ...(data.version >= 9 ? ["013_levels"] : []),
       ...(data.version >= 10 ? ["014_business"] : []),
       ...(data.version >= 11 ? ["015_import"] : []),
+      ...(data.version >= 12 ? ["016_subscription"] : []),
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
@@ -305,6 +312,10 @@ async function verify() {
       await c.query(readFileSync("server/migrations/014_business.sql", "utf8"));
     if (data.version < 11)
       await c.query(readFileSync("server/migrations/015_import.sql", "utf8"));
+    if (data.version < 12)
+      await c.query(
+        readFileSync("server/migrations/016_subscription.sql", "utf8"),
+      );
     await c.query("COMMIT");
     console.log("Restored isolated copy / 已还原到独立数据库", database);
   } finally {

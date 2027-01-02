@@ -55,7 +55,7 @@ func (g gateway) route(c *gin.Context, integration bool) bool {
 	case host == g.public:
 	case strings.HasPrefix(p, "/api/admin/"):
 		ok = host == g.admin
-	case strings.HasPrefix(p, "/api/user/"):
+	case strings.HasPrefix(p, "/api/user/"), strings.HasPrefix(p, "/sub/"):
 		ok = host == g.portal
 	case strings.HasPrefix(p, "/api/"):
 	case strings.HasPrefix(p, "/assets/") || strings.HasPrefix(p, "/_astro/") || p == "/site-icon" || p == "/site-share":

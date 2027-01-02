@@ -21,7 +21,7 @@ func (r *request) snapshot() M {
 		return d
 	}
 	raw, _ := r.c.Cookie("xp_" + r.area)
-	d["me"] = r.list("select a.id,notice_read,segment,read_until,closure_requested,email,role,suspended,lang,zone,marketing,mfa<>'' as mfa, a.created from accounts a where id=$1", uid)
+	d["me"] = r.list("select a.id,notice_read,segment,read_until,closure_requested,email,role,suspended,subscription_paused,lang,zone,marketing,mfa<>'' as mfa, a.created from accounts a where id=$1", uid)
 	d["sessions"] = r.list("select sid,created,expires,digest=$1 as current from sessions where uid=$2 and expires>now() order by created desc limit 30", hash(raw), uid)
 	d["events"] = r.list("select id,kind,message,created from events where uid=$1 order by id desc limit 100", uid)
 	admin := r.area == "admin"
@@ -41,7 +41,7 @@ func (r *request) snapshot() M {
 	}
 	if !admin {
 		d["wallet"] = r.list("select currency,sum(amount) balance from ledger where uid=$1 and kind in ('balance','credit','return','reward','revoke','redeem','checkin','topup') group by currency", uid)
-		d["devices"] = r.list("select id,label,created,issued,feed_digest is not null as linked,feed_digest is not null and feed_nonce is not null as reusable from devices where uid=$1 order by id desc", uid)
+		d["devices"] = r.list("select id,label,created,issued,sub_primary,sub_last,sub_limited,sub_digest is not null as subscribed,feed_digest is not null as linked,feed_digest is not null and feed_nonce is not null as reusable from devices where uid=$1 order by id desc", uid)
 		d["history"] = r.list("select day,sum(mib) mib from (select date(happened at time zone (select timezone from settings)) AS day,hundredths/100.0 as mib from measured_usage where uid=$1) x group by day order by day desc limit 31", uid)
 		d["periods"] = r.list("select oid,starts,ends,revoked from periods where uid=$1 order by starts desc limit 100", uid)
 		r.referralState(d)
@@ -54,7 +54,7 @@ func (r *request) snapshot() M {
 		q := strings.TrimSpace(r.c.Query("q"))
 		valid(len(q) <= 200)
 		d["page"] = p
-		d["accounts"] = r.list("select id,closure_requested,email,tag,segment,suspended,created,role from accounts where role='user' and position(lower($1) in lower(concat_ws(' ',email,tag,segment,id::text)))>0 order by id desc limit 200 offset $2", q, (p-1)*200)
+		d["accounts"] = r.list("select id,closure_requested,email,tag,segment,suspended,subscription_paused,(select max(sub_limited) from devices where uid=accounts.id) as sub_limited,created,role from accounts where role='user' and position(lower($1) in lower(concat_ws(' ',email,tag,segment,id::text)))>0 order by id desc limit 200 offset $2", q, (p-1)*200)
 		d["customers"] = r.count("select count(*) from accounts where role='user'")
 	}
 	if r.can("ops audit") {

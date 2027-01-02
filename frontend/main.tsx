@@ -270,17 +270,29 @@ function Portal(props: PageProps) {
           }
         >
           <Table
-            heads={["device", "created", "action"]}
+            heads={["device", "created", "lastSubscriptionRead", "action"]}
             rows={s.devices!.map((d) => [
-              d.label,
+              <>
+                {d.label}
+                {d.sub_primary && <small>{t("primaryProfile")}</small>}
+              </>,
               date(d.created),
+              <>
+                {d.sub_last ? date(d.sub_last) : "—"}
+                {d.sub_limited && (
+                  <small>
+                    {t("subLimited")} {date(d.sub_limited)}
+                  </small>
+                )}
+              </>,
               <Button
                 variant="danger"
                 onClick={() =>
                   ask({
                     action: "remove",
                     title: "remove",
-                    hint: d.label,
+                    hint: d.label + " · " + t("removeLinkHint"),
+                    fields: d.subscribed ? [pass] : [],
                     data: { id: d.id },
                   })
                 }
@@ -289,20 +301,37 @@ function Portal(props: PageProps) {
               </Button>,
             ])}
           />
-          <p>{t(s.integration ? "profileWarning" : "credHint")}</p>
+          <p>{t("resetAllHelp")}</p>
           <Button
-            variant="outline"
+            variant="danger"
             onClick={() =>
               ask({
-                title: "credential",
-                action: "credential",
+                title: "resetAllLinks",
+                action: "resetSubscription",
                 fields: [pass],
-                hint: t(s.integration ? "profileWarning" : "credHint"),
+                hint: t("resetAllHelp"),
               })
             }
           >
-            {t("credential")}
+            {t("resetAllLinks")}
           </Button>
+          <details className="advanced">
+            <summary>{t("legacyAccess")}</summary>
+            <p>{t(s.integration ? "profileWarning" : "credHint")}</p>
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  title: "credential",
+                  action: "credential",
+                  fields: [pass],
+                  hint: t(s.integration ? "profileWarning" : "credHint"),
+                })
+              }
+            >
+              {t("credential")}
+            </Button>
+          </details>
         </Panel>
       );
     case "guide":

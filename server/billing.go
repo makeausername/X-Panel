@@ -28,8 +28,10 @@ func (r *request) userCommand() M {
 		r.exec("update accounts set invite_code=$1,invite_since=now(),legacy_invite=false where id=$2", "i"+random(16), u)
 	case "revokeDevice":
 		r.reauth()
-		require(r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
-	case "prepareImport":
+		require(r.exec("update devices set sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+	case "resetSubscription":
+		r.resetSubscription()
+	case "prepareImport", "prepareSubscription":
 		return r.prepareImport()
 	case "feed":
 		return r.issueFeed()
@@ -106,12 +108,17 @@ func (r *request) userCommand() M {
 	case "device":
 		r.addDevice(u)
 	case "remove":
+		var subscribed bool
+		require(r.row("select sub_digest is not null from devices where uid=$1 and id=$2 for update", u, f.ID).Scan(&subscribed) == nil, 404, "missing")
+		if subscribed {
+			r.reauth()
+		}
 		require(r.exec("delete from devices where id=$1 and uid=$2", f.ID, u) == 1, 404, "missing")
 	case "credential":
 		r.reauth()
 		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
-		r.exec("update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
+		r.exec("update devices set sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}

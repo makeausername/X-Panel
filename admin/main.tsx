@@ -201,7 +201,17 @@ function Admin(props: PageProps) {
                     {u.closure_requested && <small>{t("closure")}</small>}
                   </>,
                   u.tag,
-                  <Badge label={u.suspended ? "paused" : "normal"} />,
+                  <>
+                    <Badge label={u.suspended ? "paused" : "normal"} />
+                    {u.subscription_paused && (
+                      <small>{t("subscriptionPaused")}</small>
+                    )}
+                    {u.sub_limited && (
+                      <small>
+                        {t("subLimited")} {date(u.sub_limited)}
+                      </small>
+                    )}
+                  </>,
                   a ? bilingual(a.name, a.en) : "—",
                   a ? dataSize(a.used) : "—",
                   <div className="actions">
@@ -234,6 +244,25 @@ function Admin(props: PageProps) {
                           }
                         >
                           {t(u.suspended ? "resume" : "suspend")}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            ask({
+                              action: "pauseSubscription",
+                              title: u.subscription_paused
+                                ? "resumeSub"
+                                : "pauseSub",
+                              hint: u.email + " · " + t("pauseSubHint"),
+                              data: {
+                                id: u.id,
+                                enabled: !u.subscription_paused,
+                              },
+                              fields: [reason, pass],
+                            })
+                          }
+                        >
+                          {t(u.subscription_paused ? "resumeSub" : "pauseSub")}
                         </Button>
                       </>
                     )}

@@ -57,7 +57,7 @@ func (r *request) deviceFeed() M {
 		nonce = random(32)
 		secret = r.downloadKey(u, device, nonce)
 		r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-		require(r.exec("update devices set feed_digest=$1,profile_digest=$2,issued=now(),stream_digest=$5,feed_nonce=$6 where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u, hash(streamKey(secret)), nonce) == 1, 403, "forbidden")
+		require(r.exec("update devices set import_digest=null,import_until=null,sub_digest=null,sub_hits=0,sub_window=null,sub_limited=null,sub_last=null,feed_digest=$1,profile_digest=$2,issued=now(),stream_digest=$5,feed_nonce=$6 where id=$3 and uid=$4", hash(secret), hash(accessKey(secret)), device, u, hash(streamKey(secret)), nonce) == 1, 403, "forbidden")
 	}
 	data := r.readFeed(secret)
 	base := r.portalOrigin()
@@ -90,7 +90,7 @@ func (r *request) readFeed(secret string) M {
 	allowed(r.row(`select s.uid,d.id,s.group_name,coalesce((s.effective->>'level')::int,0),s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start,d.stream_digest is not null,d.feed_nonce is not null,
  (select coalesce(sum(raw_bytes::numeric*rate),0)::bigint from measured_usage m where m.uid=s.uid and m.happened>=s.cycle_start and m.happened<s.ends and m.direction='upload')
  from devices d join measured_service s using(uid) join accounts a on a.id=d.uid
- where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and s.units<s.quota*100
+ where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and not a.subscription_paused and s.units<s.quota*100
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
 		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &tier, &quota, &units, &speed, &end, &until, &start, &stream, &reusable, &uploaded) == nil)
@@ -116,7 +116,7 @@ func (r *request) readFeed(secret string) M {
 	}
 	check(rows.Err())
 	require(len(nodes) > 0, 409, "offline")
-	if r.action == "feed" || r.action == "prepareImport" {
+	if r.action == "feed" || r.action == "prepareImport" || r.action == "prepareSubscription" {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'feed')", uid, nodes[0]["id"])
 	}
 	var brand, mode string

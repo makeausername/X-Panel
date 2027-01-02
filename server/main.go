@@ -64,6 +64,9 @@ var businessSchema string
 //go:embed migrations/015_import.sql
 var importSchema string
 
+//go:embed migrations/016_subscription.sql
+var subscriptionSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -247,6 +250,9 @@ func (a *app) handle(c *gin.Context) {
 		}
 		valid(c.ShouldBindJSON(&r.in) == nil)
 	}
+	if !write && c.Param("token") != "" {
+		r.recordRefresh()
+	}
 	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !write})
 	check(err)
 	defer tx.Rollback()
@@ -254,6 +260,11 @@ func (a *app) handle(c *gin.Context) {
 	r.q = store.New(tx)
 	var data M
 	if r.area == "" {
+		if !write && c.Param("token") != "" {
+			r.remoteSubscription()
+			check(tx.Commit())
+			return
+		}
 		if !write && c.Param("ticket") != "" {
 			r.importFile(c.Param("ticket"))
 			check(tx.Commit())
@@ -306,6 +317,7 @@ func (a *app) handle(c *gin.Context) {
 func (a *app) router() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	g := gin.New()
+	g.RedirectTrailingSlash = false
 	check(g.SetTrustedProxies(nil))
 	var lock sync.Mutex
 	var window time.Time
@@ -375,6 +387,8 @@ func (a *app) router() http.Handler {
 		g.POST("/sync/v1/:kind", a.handle)
 		g.GET("/api/user/subscription", a.handle)
 		g.GET("/api/user/import/:ticket", a.handle)
+		g.GET("/sub/:token", a.handle)
+		g.GET("/sub/:token/:format", a.handle)
 	}
 	g.Static("/assets", "./dist/assets")
 	for _, p := range append([]string{"/api/public/site", "/site-icon", "/site-share", "/sitemap.xml", "/robots.txt"}, paths...) {

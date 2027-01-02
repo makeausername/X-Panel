@@ -8,6 +8,8 @@ export interface Account {
   role: string;
   tag: string;
   suspended: boolean;
+  subscription_paused?: boolean;
+  sub_limited?: string;
   lang: string;
   zone: string;
   marketing: boolean;
@@ -397,6 +399,10 @@ export interface State {
     issued?: string;
     linked: boolean;
     reusable?: boolean;
+    sub_primary?: boolean;
+    sub_last?: string;
+    sub_limited?: string;
+    subscribed?: boolean;
   }[];
   inviteCode?: string;
   invitation?: { used: number; until_date: string | null; active: boolean }[];

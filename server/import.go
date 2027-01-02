@@ -61,6 +61,17 @@ func (r *request) importDevice(f fields) (int64, bool) {
 
 func (r *request) prepareImport() M {
 	f := r.in
+	persistent := r.action == "prepareSubscription"
+	if persistent {
+		switch f.Kind {
+		case "shadowrocket", "v2rayng", "auto":
+			f.Kind = "v2ray"
+		case "openclash", "clash":
+			f.Kind = "mihomo"
+		case "singbox":
+			f.Kind = "sing-box"
+		}
+	}
 	opt := importOptions(f)
 	cookie, err := r.c.Cookie("xp_user")
 	allowed(err == nil && cookie != "")
@@ -70,6 +81,9 @@ func (r *request) prepareImport() M {
 	} else {
 		allowed(f.Device > 0)
 	}
+	if persistent {
+		f = r.selectPrimary(f)
+	}
 	id, reuse := r.importDevice(f)
 	if !f.Accepted {
 		r.exec("update devices set verified_until=now()+interval '10 minutes',import_session=$1 where uid=$2 and id=$3", session, r.me.ID, id)
@@ -77,6 +91,7 @@ func (r *request) prepareImport() M {
 		require(r.count("select count(*) from devices where id=$1 and uid=$2 and import_session=$3 and verified_until>now() and import_feed=feed_digest", id, r.me.ID, session) == 1, 403, "password")
 	}
 	r.in.Device = id
+	kind := r.in.Kind
 	r.in.Kind = ""
 	if reuse {
 		r.in.Kind = "resume"
@@ -97,6 +112,10 @@ func (r *request) prepareImport() M {
 		}
 	}
 	require(eligible, 409, "offline")
+	if persistent {
+		r.in.Kind = kind
+		return r.persistentImport(id, opt, data["secret"].(string), ready)
+	}
 	ticket := random(24)
 	raw := "format=" + opt.format + opt.suffix()
 	require(r.exec(`update devices set import_digest=$1, import_feed=feed_digest, import_options=$2, import_until=now()+interval '10 minutes'

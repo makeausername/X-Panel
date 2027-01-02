@@ -60,6 +60,7 @@ if ((await admin("login", { ...owner, code: otp(secret) }, 0)).error) {
   await admin("login", { ...owner, code: otp(secret) });
 }
 const original = await admin();
+const started = Date.now();
 const config = original.policySettings[0],
   policy = original.settings[0];
 const rules = (values = {}) =>
@@ -288,10 +289,38 @@ try {
       measured.services[0].billed - (bytes * sub.nodes[0].rate) / 104857600,
     ) < 1e-10,
   );
+  const persistent = {
+    platform: "iOS",
+    kind: "shadowrocket",
+    transport: "vless",
+    password,
+  };
+  const [shared, duplicate] = await Promise.all([
+    user("prepareSubscription", persistent),
+    user("prepareSubscription", { ...persistent, platform: "Android" }),
+  ]);
+  assert.ok(
+    shared.url === duplicate.url &&
+      shared.device === duplicate.device &&
+      !shared.secret &&
+      !shared.token,
+  );
+  const previous = await fetch(shared.url);
+  assert.equal(previous.status, 200);
   const renewal = await user("order", { ...req, key: randomUUID() });
   await user("pay", renewal);
   const paid = (await user()).services[0];
   assert.ok(Date.parse(paid.paid_until) > Date.parse(paid.ends));
+  const renewed = await fetch(shared.url);
+  assert.equal(renewed.status, 200);
+  assert.ok(
+    Date.parse(renewed.headers.get("x-subscription-expires")) >
+      Date.parse(previous.headers.get("x-subscription-expires")),
+  );
+  assert.ok((await renewed.text()) === (await previous.text()));
+  await user("remove", { id: shared.device }, 403);
+  await user("remove", { id: shared.device, password });
+  assert.equal((await fetch(shared.url)).status, 403);
   assert.equal(paid.billed, measured.services[0].billed);
   assert.equal(paid.cycle_start, state.services[0].cycle_start);
   await admin("refund", { ...order, note: "wrong order", ...pw }, 409);
@@ -382,12 +411,16 @@ try {
   await replay();
   await pull(feed.secret, 403);
   assert.notEqual((await post()).status, 200);
+  await checkPersistent({ user, password, device, parent, parentPW, order });
   await admin("refund", { ...order, note: "return", ...pw });
   assert.equal((await parent()).rewardTotals[0].total, 0);
   assert.equal((await parent()).conversions, 0);
   console.log(
     "PASS subscription refresh, access isolation, upload/download, daily totals and revocation",
   );
+  // The combined subscription and wallet suites exceed 120 POSTs.
+  // Start the next fixture in a fresh window without retrying any writes.
+  await wait(Math.max(0, started + 61000 - Date.now()));
   await rules({ remaining: 1, days: 1 });
   await parent("rotateInvite", { password: parentPW });
   const fresh = (await parent()).inviteCode;
@@ -447,6 +480,192 @@ try {
 }
 
 // Fixture only. Never write an import URL, QR payload or file body to logs.
+async function checkPersistent({
+  user,
+  password,
+  device,
+  parent,
+  parentPW,
+  order,
+}) {
+  const args = { platform: "iOS", kind: "auto", transport: "vless", password };
+  const issue = (data = {}, status = 200) =>
+    user("prepareSubscription", { ...args, ...data }, status);
+  await issue({ password: randomUUID() }, 403);
+  const main = await issue({ device });
+  assert.ok(
+    main.url.startsWith(base + "/sub/") &&
+      main.qr.startsWith("iVBOR") &&
+      main.device === device,
+  );
+  const uid = (await user()).me[0].id;
+  const read = async (url = main.url, status = 200, ua = "Shadowrocket") => {
+    const res = await fetch(url, {
+      redirect: "manual",
+      headers: { "User-Agent": ua },
+    });
+    assert.equal(res.status, status);
+    assert.ok(
+      !res.headers.has("location") &&
+        res.headers.get("cache-control").includes("no-store"),
+    );
+    if (status === 200) {
+      assert.ok(
+        /^upload=\d+; download=\d+; total=10485760; expire=\d+$/.test(
+          res.headers.get("subscription-userinfo"),
+        ),
+      );
+      assert.ok(
+        Number(res.headers.get("profile-update-interval")) >= 1 &&
+          res.headers.has("profile-title"),
+      );
+    }
+    if (status === 429) assert.equal(res.headers.get("retry-after"), "60");
+    return res.text();
+  };
+  const initial = await read();
+  assert.ok(Buffer.from(initial, "base64").toString().includes("vless://"));
+  for (const [ua, kind] of [
+    ["Shadowrocket", "shadowrocket"],
+    ["v2rayNG", "v2rayng"],
+    ["OpenClash", "openclash"],
+    ["Mihomo", "clash"],
+    ["sing-box", "singbox"],
+  ]) {
+    const direct = await read(main.url + "/" + kind, 200, "unknown");
+    assert.ok(direct === (await read(main.url, 200, ua)));
+  }
+  await read(main.url + "/clash?format=singbox", 403);
+  await read(main.url + "/provider", 403);
+  await read(main.url + "/", 404);
+  await read(main.url + "?node=999999999", 409);
+  await parent(
+    "prepareSubscription",
+    { ...args, device, password: parentPW },
+    403,
+  );
+  const separate = await issue({
+    purpose: "separate",
+    key: randomUUID().replaceAll("-", ""),
+    kind: "mihomo-live",
+  });
+  assert.ok(
+    separate.device !== main.device &&
+      (await read(separate.url)).includes("proxy-providers:"),
+  );
+  await user("revokeDevice", { device: separate.device, password });
+  await read(separate.url, 403);
+  const pause = { id: uid, note: "test pause", enabled: true, ...pw };
+  await admin("pauseSubscription", { ...pause, password: randomUUID() }, 403);
+  await admin("pauseSubscription", pause);
+  await read(main.url, 403);
+  await admin("pauseSubscription", { ...pause, enabled: false });
+  const { Client } = await import("pg");
+  const db = new Client({
+    host: "127.0.0.1",
+    port: 55835,
+    user: "xpanel",
+    database: "postgres",
+    password: readFileSync(dir + "pg.txt", "utf8").trim(),
+  });
+  await db.connect();
+  try {
+    await db.query(
+      "update devices set verified_until=now()-interval '1 day',import_until=now()-interval '1 day' where id=$1",
+      [device],
+    );
+    await issue({ accepted: true, device, password: "" }, 403);
+    assert.ok((await read()) === initial);
+    // Modify only the loopback fixture. Preserve the original timestamp
+    // exactly, including at month-end, even if the assertion fails.
+    const prior = (
+      await db.query("select ends::text from periods where oid=$1", [order.id])
+    ).rows[0];
+    try {
+      await db.query(
+        "update periods set ends=now()-interval '1 second' where oid=$1",
+        [order.id],
+      );
+      await read(main.url, 403);
+    } finally {
+      await db.query("update periods set ends=$1 where oid=$2", [
+        prior.ends,
+        order.id,
+      ]);
+    }
+    const local = (
+      await db.query(
+        "select id,display_name from nodes where port=4286 and enrolled and not revoked order by id limit 1",
+      )
+    ).rows[0];
+    try {
+      await db.query(
+        "update nodes set display_name='RefreshProbe' where id=$1",
+        [local.id],
+      );
+      assert.ok(
+        Buffer.from(await read(), "base64")
+          .toString()
+          .includes("RefreshProbe"),
+      );
+    } finally {
+      await db.query("update nodes set display_name=$1 where id=$2", [
+        local.display_name,
+        local.id,
+      ]);
+    }
+    assert.ok((await read()) === initial);
+    await db.query(
+      "update devices set sub_window=now(),sub_hits=59 where id=$1",
+      [device],
+    );
+    await read();
+    await read(main.url, 429);
+    assert.ok((await user()).devices.find((d) => d.id === device).sub_limited);
+    await db.query(
+      "update devices set sub_window=now()-interval '2 minutes' where id=$1",
+      [device],
+    );
+  } finally {
+    await db.end();
+  }
+  assert.ok((await issue()).url === main.url && (await read()) === initial);
+  const another = await issue({ device: separate.device, kind: "clash" });
+  await read(another.url);
+  await read(separate.url, 403);
+  const legacy = await user("feed", { kind: "resume", password, device });
+  const ticket = await user("prepareImport", {
+    ...args,
+    device,
+    kind: "v2ray",
+  });
+  await user("resetSubscription", { password: randomUUID() }, 403);
+  await read();
+  await user("resetSubscription", { password });
+  await read(another.url, 403);
+  await read(main.url, 403);
+  await read(ticket.url, 403);
+  assert.equal(
+    (
+      await fetch(legacy.url, {
+        headers: { Authorization: "Bearer " + legacy.secret },
+      })
+    ).status,
+    403,
+  );
+  const updated = await issue();
+  assert.ok(
+    updated.url !== main.url &&
+      updated.device === device &&
+      (await read(updated.url)) !== initial,
+  );
+  await read(main.url, 403);
+  await read(ticket.url, 403);
+  console.log(
+    "PASS stable primary, client formats, renewal, expiry, headers, isolation, rate, pause and reset",
+  );
+}
+
 async function checkImports({
   user,
   password,

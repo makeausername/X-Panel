@@ -271,9 +271,7 @@ for (const scope of ["user", "admin"]) {
             const uri = new URL(this.href);
             window.validApp =
               uri.host === "install-config" &&
-              uri.searchParams
-                .get("url")
-                .startsWith(location.origin + "/api/user/import/");
+              uri.searchParams.get("url").startsWith(location.origin + "/sub/");
             return;
           }
           click.call(this);
@@ -298,8 +296,7 @@ for (const scope of ["user", "admin"]) {
           value: {
             writeText: async (x) => {
               window.correctImport =
-                x.startsWith(location.origin + "/api/user/import/") &&
-                !x.includes("?");
+                x.startsWith(location.origin + "/sub/") && !x.includes("?");
             },
           },
           configurable: true,
@@ -309,7 +306,7 @@ for (const scope of ["user", "admin"]) {
       expect(await page.evaluate(() => window.correctImport)).toBe(true);
       expect(
         await page.evaluate(
-          () => !JSON.stringify(localStorage).includes("/api/user/import/"),
+          () => !JSON.stringify(localStorage).includes("/sub/"),
         ),
       ).toBe(true);
       await expect(image).toHaveCount(0);

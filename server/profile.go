@@ -22,7 +22,9 @@ func clientKind(kind, ua string) string {
 	switch kind {
 	case "json", "ss", "trojan", "sip002", "sip008", "v2rayjson", "", "mihomo", "provider", "mihomo-live", "vless", "sing-box", "v2ray":
 		return kind
-	case "clash":
+	case "shadowrocket", "v2rayng":
+		return "v2ray"
+	case "clash", "openclash":
 		return "mihomo"
 	case "singbox":
 		return "sing-box"

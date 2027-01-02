@@ -81,6 +81,11 @@ func (r *request) adminCommand() M {
 	case "publish":
 		allowed(r.can("ops"))
 		valid(r.exec("update plans set active=$1,revision=revision+1 where id=$2", f.Enabled, f.ID) == 1)
+	case "pauseSubscription":
+		allowed(r.can("ops"))
+		r.reauth()
+		valid(len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) < 300)
+		valid(r.exec("update accounts set subscription_paused=$1 where id=$2 and role='user'", f.Enabled, f.ID) == 1)
 	case "suspend", "tag":
 		allowed(r.can("ops"))
 		valid(len(f.Note) > 0 && len(f.Note) < 300)
