@@ -122,6 +122,15 @@ const feed = await user("prepareSubscription", {
   transport: "vless",
   password,
 });
+const compact = await user("prepareSubscription", {
+  platform: "iOS",
+  kind: "auto",
+  transport: "vless",
+  accepted: true,
+  device: feed.device,
+  compact: true,
+});
+assert.ok(compact.url === feed.url && !compact.qr && feed.qr);
 const get = async (hwid, status = 200, url = feed.url) => {
   const res = await fetch(url, {
     headers: { "user-agent": "Shadowrocket", "x-hwid": hwid },
@@ -179,12 +188,49 @@ await secondary(admin, user, pw, undefined, undefined, async (second) => {
     "PASS shared account admission and bandwidth across two isolated nodes",
   );
 });
+// Legacy 1 MiB requests must share the same raw ceiling as current
+// 256 KiB grants, even before the 32-receipt count is reached.
+const held = [];
+for (let i = 0; i < 8; i++) {
+  const grant = await sync("stream", { ...a, bytes: 1 << 20 });
+  assert.equal(grant.bytes, 1 << 20);
+  held.push({ batch: grant.batch, bytes: 0 });
+}
+await sync("stream", { ...a, bytes: 1 }, 409);
+assert.deepEqual(
+  (await sync("complete", { receipts: held })).batchAck,
+  held.map((r) => r.batch),
+);
 const grant = await sync("stream", {
   ...a,
   direction: "upload",
   bytes: 500000,
 });
 assert.ok(grant.waitMicros > 0);
+assert.equal(grant.batchSupport, true);
+const chained = await sync("stream", {
+  ...a,
+  bytes: 10,
+  receipts: [{ batch: grant.batch, bytes: 333333 }],
+});
+assert.deepEqual(chained.batchAck, [grant.batch]);
+const last = await sync("stream", { ...a, bytes: 9 });
+const receipts = [
+  { batch: chained.batch, bytes: 0 },
+  { batch: last.batch, bytes: 0 },
+];
+await sync("complete", { receipts: [receipts[0], receipts[0]] }, 400);
+await sync(
+  "complete",
+  { receipts: [receipts[0], { ...receipts[1], bytes: 11 }] },
+  409,
+);
+for (let n = 0; n < 2; n++)
+  assert.deepEqual(
+    (await sync("complete", { receipts })).batchAck,
+    receipts.map((x) => x.batch),
+  );
+
 for (let i = 0; i < 2; i++)
   await sync("complete", { batch: grant.batch, bytes: 333333 });
 for (const f of [a, b]) await sync("release", { flow: f.flow });

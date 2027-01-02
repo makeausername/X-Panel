@@ -256,68 +256,122 @@ export function Stats({ items }: { items: [string, ReactNode][] }) {
     </section>
   );
 }
+function TermPrices({ grid, base }: { grid: string; base: number }) {
+  const [prices, setPrices] = useState<Record<string, string>>(() =>
+    grid === "-" || !grid
+      ? {}
+      : Object.fromEntries(grid.split(",").map((v) => v.trim().split("="))),
+  );
+  return (
+    <fieldset>
+      <legend>{t("termPrices")}</legend>
+      <div className="termGrid">
+        {[1, 3, 6, 12, 24, 36].map((m) => (
+          <label key={m}>
+            {m === 1
+              ? t("priceOne")
+              : t("priceMonth").replace("{n}", String(m))}
+            <input
+              type="number"
+              min={1}
+              step={1}
+              max={100000000}
+              disabled={base === m}
+              placeholder={base === m ? t("basePrice") : ""}
+              value={base === m ? "" : (prices[m] ?? "")}
+              onChange={(e) => setPrices({ ...prices, [m]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      <input
+        type="hidden"
+        name="grid"
+        value={
+          Object.entries(prices)
+            .filter(([m, v]) => Number(m) !== base && v)
+            .map(([m, v]) => m + "=" + v)
+            .join(",") || "-"
+        }
+      />
+      <small>{t("bindNote")}</small>
+    </fieldset>
+  );
+}
 export function Fields({ fields }: { fields: Field[] }) {
+  const [base, setBase] = useState(() =>
+    Number(fields.find(([k]) => k === "months")?.[2] ?? 1),
+  );
   return (
     <fieldset className="fields">
-      {fields.map(([name, label, v = "", type = "text"]) => (
-        <label key={name}>
-          {t(label)}
-          {Array.isArray(type) ? (
-            <select name={name} defaultValue={String(v)}>
-              {type.map((x) => (
-                <option key={x} value={x}>
-                  {x === "en-US"
-                    ? "English"
-                    : x === "zh-CN"
-                      ? "简体中文"
-                      : t(x)}
-                </option>
-              ))}
-            </select>
-          ) : type === "textarea" ? (
-            <textarea maxLength={4000} name={name} defaultValue={String(v)} />
-          ) : type === "checkbox" ? (
-            <input name={name} type="checkbox" defaultChecked={Boolean(v)} />
-          ) : (
-            <input
-              name={name}
-              type={type}
-              defaultValue={String(v)}
-              autoComplete={
-                type === "password"
-                  ? label === "newPass" || name === "newPassword"
-                    ? "new-password"
-                    : "current-password"
-                  : type === "email"
-                    ? "email"
-                    : ["factor", "code"].includes(label)
-                      ? "one-time-code"
-                      : "off"
-              }
-              required={
-                label !== "shareList" &&
-                ![
-                  "coupon",
-                  "link",
-                  "uidOpt",
-                  "codeOpt",
-                  "segment",
-                  "category",
-                  "categoryEn",
-                  "region",
-                  "displayName",
-                  "displayEn",
-                  "carrier",
-                  "icon",
-                  "headline",
-                  "headlineEn",
-                ].includes(name)
-              }
-              maxLength={label === "shareList" ? 655 : 255}
-            />
-          )}
-        </label>
-      ))}
+      {fields.map(([name, label, v = "", type = "text"]) =>
+        name === "grid" ? (
+          <TermPrices base={base} key={name} grid={String(v)} />
+        ) : (
+          <label key={name}>
+            {t(label)}
+            {Array.isArray(type) ? (
+              <select name={name} defaultValue={String(v)}>
+                {type.map((x) => (
+                  <option key={x} value={x}>
+                    {x === "en-US"
+                      ? "English"
+                      : x === "zh-CN"
+                        ? "简体中文"
+                        : t(x)}
+                  </option>
+                ))}
+              </select>
+            ) : type === "textarea" ? (
+              <textarea maxLength={4000} name={name} defaultValue={String(v)} />
+            ) : type === "checkbox" ? (
+              <input name={name} type="checkbox" defaultChecked={Boolean(v)} />
+            ) : (
+              <input
+                name={name}
+                type={type}
+                onChange={
+                  name === "months"
+                    ? (e) => setBase(e.target.valueAsNumber)
+                    : undefined
+                }
+                defaultValue={String(v)}
+                autoComplete={
+                  type === "password"
+                    ? label === "newPass" || name === "newPassword"
+                      ? "new-password"
+                      : "current-password"
+                    : type === "email"
+                      ? "email"
+                      : ["factor", "code"].includes(label)
+                        ? "one-time-code"
+                        : "off"
+                }
+                required={
+                  label !== "shareList" &&
+                  ![
+                    "coupon",
+                    "link",
+                    "uidOpt",
+                    "codeOpt",
+                    "segment",
+                    "category",
+                    "categoryEn",
+                    "region",
+                    "displayName",
+                    "displayEn",
+                    "carrier",
+                    "icon",
+                    "headline",
+                    "headlineEn",
+                  ].includes(name)
+                }
+                maxLength={label === "shareList" ? 655 : 255}
+              />
+            )}
+          </label>
+        ),
+      )}
     </fieldset>
   );
 }

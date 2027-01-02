@@ -45,7 +45,7 @@ import {
 import "./style.css";
 
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchInterval: 8000 } },
+  defaultOptions: { queries: { retry: false, gcTime: 0 } },
 });
 const isAdmin = area === "admin";
 export type NavItem = [string, LucideIcon];
@@ -314,13 +314,91 @@ export function mount(
       [cmd, ask] = useState<Command>(),
       [page, setPage] = useState(location.hash.slice(1)),
       [toast, notify] = useState("");
+    const requested = page || (isAdmin ? "home" : "portal");
+    const view =
+      !isAdmin &&
+      ![
+        "portal",
+        "shop",
+        "orders",
+        "subscriptions",
+        "walletPage",
+        "reviews",
+        "guide",
+        "devices",
+        "notice",
+        "rewards",
+        "supportPage",
+        "account",
+      ].includes(requested)
+        ? "portal"
+        : requested;
     const q = useQuery({
-      queryKey: [area],
-      queryFn: () => call(""),
-      refetchInterval: (query) => (query.state.data?.me ? 8000 : false),
+      queryKey: [area, view],
+      queryFn: () => call("", undefined, new URLSearchParams({ view })),
+      refetchInterval: ({ state: { data } }) => {
+        if (!data?.me) return false;
+        if (view === "system" && data.backup?.state === "processing")
+          return 2500;
+        if (
+          ["portal", "orders"].includes(view) &&
+          data.orders?.some((o) => o.status === "processing")
+        )
+          return 5000;
+        return ["nodes", "fleet", "system", "tasks"].includes(view)
+          ? 30000
+          : false;
+      },
       refetchOnWindowFocus: (query) => !!query.state.data?.me,
     });
-    const s = q.data,
+    const actor = q.data?.me?.[0]?.id;
+    const [visible, observe] = useState(false);
+    useEffect(() => {
+      const el = document.querySelector(".nodeOverview");
+      if (!el) {
+        observe(false);
+        return;
+      }
+      const io = new IntersectionObserver(([entry]) =>
+        observe(entry.isIntersecting),
+      );
+      io.observe(el);
+      return () => io.disconnect();
+    }, [view, actor, q.data?.services?.length]);
+    const live = useQuery({
+      queryKey: [area, "node-health", actor, view],
+      enabled:
+        !!actor &&
+        !isAdmin &&
+        visible &&
+        ["portal", "subscriptions"].includes(view),
+      queryFn: async () => {
+        const data = await call(
+          "",
+          undefined,
+          new URLSearchParams({ view: "live" }),
+        );
+        if (data.actor !== actor) {
+          location.reload();
+          throw Error(t("loginError"));
+        }
+        return data.locations ?? [];
+      },
+      refetchInterval: 15000,
+    });
+    const s =
+        q.data && live.isError && live.errorUpdatedAt > q.dataUpdatedAt
+          ? {
+              ...q.data,
+              locations: q.data.locations?.map((n) => ({
+                ...n,
+                observed: false,
+                available: false,
+              })),
+            }
+          : q.data && live.data && live.dataUpdatedAt > q.dataUpdatedAt
+            ? { ...q.data, locations: live.data }
+            : q.data,
       me = s?.me?.[0],
       brand = s?.settings[0];
     const entries = s && me ? nav(s) : [],
@@ -390,7 +468,12 @@ export function mount(
       document.documentElement.dataset.theme = dark ? "dark" : "light";
       localStorage.setItem("xp-dark", dark ? "1" : "0");
     }, [dark]);
+    // A view change is a loading gap, not a new login. Preserve an open
+    // checkout across the redirect from the public pricing page.
+    const sessionActor = useRef<number | undefined>(undefined);
     useEffect(() => {
+      if (!q.data || (me && sessionActor.current === me.id)) return;
+      sessionActor.current = me?.id;
       if (me) {
         void setLang(me.lang);
         if (!isAdmin && location.pathname !== "/dashboard") {
@@ -428,7 +511,7 @@ export function mount(
         }
       }
       ask(undefined);
-    }, [me?.id]);
+    }, [me?.id, !!q.data]);
     const announcement = brand ? bilingual(brand.notice, brand.notice_en) : "";
     useEffect(() => {
       if (
@@ -639,6 +722,7 @@ export function mount(
               variant="ghost"
               onClick={async () => {
                 await call("logout");
+                client.clear();
                 location.replace(location.pathname);
               }}
             >
@@ -667,7 +751,13 @@ export function mount(
           </div>
           <div className="canvas">
             {q.isError && <p role="alert">{t("failed")}</p>}
-            <Content key={selected} s={s} page={selected} go={go} ask={ask} />
+            <Content
+              key={me.id + "/" + selected}
+              s={s}
+              page={selected}
+              go={go}
+              ask={ask}
+            />
           </div>
         </main>
         {cmd && (

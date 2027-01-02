@@ -50,7 +50,11 @@ func (r *request) persistentImport(id int64, opt clientOptions, secret string, r
 	if suffix := opt.suffix(); suffix != "" {
 		link += "?" + suffix[1:]
 	}
-	return M{"device": id, "url": link, "ttl": 600, "ready": ready, "qr": base64.StdEncoding.EncodeToString(qrImage(link))}
+	out := M{"device": id, "url": link, "ttl": 600, "ready": ready}
+	if !r.in.Compact {
+		out["qr"] = base64.StdEncoding.EncodeToString(qrImage(link))
+	}
+	return out
 }
 
 // Commit the bounded counter independently, even for a refused refresh.

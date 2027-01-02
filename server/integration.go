@@ -79,6 +79,7 @@ func (r *request) requireEdge(group string, level int32) {
 }
 
 const integrationGrants = `
+GRANT UPDATE(native_profiles,native_overflow) ON nodes TO xp_runtime;
 GRANT INSERT,UPDATE,DELETE ON stream_slots,speed_slots,traffic_hours TO xp_runtime;
 GRANT UPDATE(hardware,client_family,sub_digest,sub_primary,sub_last,sub_window,sub_hits,sub_limited,verified_until,import_session,auto_scope,import_digest,import_feed,import_options,import_until,profile_digest,feed_digest,issued,stream_digest,feed_nonce) ON devices TO xp_runtime;
 GRANT INSERT,UPDATE ON referral_days TO xp_runtime;

@@ -8,7 +8,7 @@ import {
   QrCode,
   ArrowDownToLine,
 } from "lucide-react";
-import { t, Button, Panel, bilingual, pass, call, lang } from "../shared/ui";
+import { t, Button, Panel, bilingual, pass, call } from "../shared/ui";
 import type { PageProps, Result } from "../shared/model";
 const clientKinds = [
   "mihomo-live",
@@ -56,7 +56,7 @@ type Ticket = {
   scope: string;
 };
 const recommended = (os: OS): Client =>
-  os === "iOS" ? "sing-box" : "mihomo-live";
+  os === "iOS" ? "shadowrocket" : "mihomo-live";
 function targetApp(os: OS, app: Client) {
   if (app === "mihomo-live")
     return os === "Router"
@@ -110,6 +110,7 @@ export function Connect({ s, ask, go }: PageProps) {
   const [protocol, setProtocol] = useState("vless");
   const [server, setServer] = useState(0);
   const [manual, select] = useState(0);
+  const [custom, customize] = useState(false);
   const [ticket, keep] = useState<Ticket>();
   const [proof, unlock] = useState<{
     target: string;
@@ -147,7 +148,12 @@ export function Connect({ s, ask, go }: PageProps) {
     return () => clearInterval(id);
   }, [ticket]);
   const a = s.services?.[0];
-  if (!a) return null;
+  if (!a)
+    return (
+      <Panel title="subscriptions">
+        <Button onClick={() => go("shop")}>{t("shop")}</Button>
+      </Panel>
+    );
   const devices = s.devices ?? [];
   const osLabel = (v: OS) =>
     v === "Router" ? t("routerOS") : v === "iOS" ? "iOS / iPadOS" : v;
@@ -176,7 +182,7 @@ export function Connect({ s, ask, go }: PageProps) {
   const available = options.filter((n) => !server || n.id === server).length;
   const target = os + "/" + manual;
   const scope = [target, app, active, server].join("/");
-  const current = ticket?.scope === scope ? ticket : undefined;
+  const current = ticket?.scope.startsWith(scope + "/") ? ticket : undefined;
   const primary = devices.find((d) => d.sub_primary);
   const reuse = devices.filter((x) => x.reusable || !x.issued);
   const full = devices.length >= a.devices && !primary && !manual && !current;
@@ -195,12 +201,14 @@ export function Connect({ s, ask, go }: PageProps) {
   const apps: Client[] = [
     recommended(os),
     ...(os === "iOS"
-      ? ["shadowrocket" as const]
+      ? ["sing-box" as const]
       : os === "Android"
         ? ["v2rayng" as const]
         : []),
     "auto",
-    ...clientKinds.filter((k) => k !== recommended(os)),
+    ...clientKinds.filter(
+      (k) => k !== recommended(os) && !(os === "iOS" && k === "sing-box"),
+    ),
   ];
   const canOpen = !!appLink(os, app, "", "");
   const title = s.settings[0].name;
@@ -275,14 +283,22 @@ export function Connect({ s, ask, go }: PageProps) {
   }
   function start(method: Method) {
     if (!ok || busy) return;
-    if (current && current.expires > Date.now()) {
+    const kind =
+      !custom && (method === "copy" || method === "qr") ? "auto" : app;
+    if (
+      current &&
+      current.scope === scope + "/" + kind &&
+      (method !== "qr" || current.qr) &&
+      current.expires > Date.now()
+    ) {
       void useTicket(method, current, native);
       return;
     }
     const data = {
       device: manual,
       platform: os,
-      kind: app,
+      kind,
+      compact: method !== "qr",
       transport: active,
       node: server,
     };
@@ -291,7 +307,7 @@ export function Connect({ s, ask, go }: PageProps) {
       if (
         !result.url?.startsWith(location.origin + "/sub/") ||
         !result.device ||
-        !result.qr ||
+        (method === "qr" && !result.qr) ||
         !result.ttl
       ) {
         show("feedError");
@@ -300,9 +316,9 @@ export function Connect({ s, ask, go }: PageProps) {
       const value = {
         device: result.device,
         url: result.url,
-        qr: result.qr,
+        qr: result.qr ?? "",
         expires: Date.now() + result.ttl * 1000 - 2000,
-        scope,
+        scope: scope + "/" + kind,
       };
       keep(value);
       if (verified)
@@ -314,16 +330,17 @@ export function Connect({ s, ask, go }: PageProps) {
         title: "verifyImport",
         action: "prepareSubscription",
         fields: [pass],
-        hint:
-          osLabel(os) +
-          " · " +
-          targetApp(os, app) +
-          " — " +
-          t(
-            manual && reuse.find((d) => d.id === manual)?.reusable
-              ? "existingProfile"
-              : "autoEnrollHelp",
-          ),
+        hint: !custom
+          ? t("privateLinkHint")
+          : osLabel(os) +
+            " · " +
+            targetApp(os, app) +
+            " — " +
+            t(
+              manual && reuse.find((d) => d.id === manual)?.reusable
+                ? "existingProfile"
+                : "autoEnrollHelp",
+            ),
         data,
         after: (v) => done(v, true),
       });
@@ -346,7 +363,7 @@ export function Connect({ s, ask, go }: PageProps) {
 
   return (
     <Panel
-      title="connectNow"
+      title="subscriptions"
       tools={
         <Button variant="ghost" onClick={() => go("guide")}>
           {t("clients")}
@@ -356,73 +373,9 @@ export function Connect({ s, ask, go }: PageProps) {
       {s.me?.[0].subscription_paused && (
         <p role="status">{t("subscriptionPaused")}</p>
       )}
-      <div className="setupGrid connectionChoices">
-        <label>
-          <span>
-            <Icon size={17} />
-            {t("deviceOS")}
-            {os === platform() && (
-              <small className="setupFlag">{t("thisSystem")}</small>
-            )}
-          </span>
-          <select
-            value={os}
-            disabled={busy}
-            onChange={(e) => {
-              const next = e.target.value as OS;
-              setOS(next);
-              select(0);
-              chooseClient(recommended(next));
-            }}
-          >
-            {systems.map((v) => (
-              <option key={v} value={v}>
-                {osLabel(v)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>
-            <Laptop size={17} />
-            {t("chooseApp")}
-            {app === recommended(os) && (
-              <small className="setupFlag">{t("recommendedApp")}</small>
-            )}
-          </span>
-          <select
-            value={app}
-            disabled={busy}
-            onChange={(e) => chooseClient(e.target.value as Client)}
-          >
-            {apps.slice(0, 4).map((v) => (
-              <option key={v} value={v}>
-                {targetApp(os, v)}
-              </option>
-            ))}
-            <optgroup label={t("routeFormats")}>
-              {apps.slice(4).map((v) => (
-                <option key={v} value={v}>
-                  {targetApp(os, v)}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-      </div>
       <div className="importActions">
-        {canOpen && (
-          <Button
-            data-import="open"
-            disabled={busy || !ok}
-            onClick={() => start("open")}
-          >
-            <ExternalLink />
-            {t("quickImport")}
-          </Button>
-        )}
         <Button
-          variant={canOpen ? "outline" : "primary"}
+          variant="primary"
           data-import="copy"
           disabled={busy || !ok}
           onClick={() => start("copy")}
@@ -430,6 +383,18 @@ export function Connect({ s, ask, go }: PageProps) {
           <Copy />
           {t("copySubscription")}
         </Button>
+
+        {canOpen && (
+          <Button
+            variant="outline"
+            data-import="open"
+            disabled={busy || !ok}
+            onClick={() => start("open")}
+          >
+            <ExternalLink />
+            {t("importApp").replace("{app}", targetApp(os, app))}
+          </Button>
+        )}
         <Button
           variant="outline"
           data-import="qr"
@@ -439,15 +404,6 @@ export function Connect({ s, ask, go }: PageProps) {
         >
           <QrCode />
           {t("importQR")}
-        </Button>
-        <Button
-          variant="outline"
-          data-import="download"
-          disabled={busy || !ok}
-          onClick={() => start("download")}
-        >
-          <ArrowDownToLine />
-          {t("downloadSetup")}
         </Button>
       </div>
       <div role="status" aria-live="polite" className="importFeedback">
@@ -496,116 +452,206 @@ export function Connect({ s, ask, go }: PageProps) {
         </Button>
       )}
       <p className="setupHelp">
-        {!available
-          ? t("clientPending")
-          : client === "mihomo-live"
-            ? t("dynamicNote").replace(
-                "{hours}",
-                String(s.settings[0].refresh_hours),
-              )
-            : t("staticNote").replace(
-                "{hours}",
-                String(s.settings[0].refresh_hours),
-              )}
-      </p>
-      <p className="setupHelp">
         {current
           ? t("ticketTime").replace("{minutes}", String(minutes))
-          : t("ticketHint")}
+          : t("linkPrivacy")}
       </p>
-      {reuse.length > 0 && (
-        <details className="advanced" open={full || manual !== 0 || undefined}>
-          <summary>{t("existingDevice")}</summary>
-          <label>
-            {t("reuseHelp")}
-            <select
-              data-slot="existing"
-              disabled={busy}
-              value={manual}
-              onChange={(e) => {
-                select(+e.target.value);
-                clear();
-              }}
-            >
-              <option value={0}>{t("automaticDevice")}</option>
-              {reuse.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                  {d.sub_primary ? " · " + t("primaryProfile") : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-        </details>
+      {!available && !s.me?.[0].subscription_paused && (
+        <p role="status">
+          {t((a.billed ?? a.used) >= a.quota ? "quotaHelp" : "clientPending")}
+        </p>
       )}
-      {full && <p className="setupHelp">{t("fullDeviceHelp")}</p>}
-      <details className="advanced">
-        <summary>{t("protocolOptions")}</summary>
-        <div className="setupGrid">
+      {s.integration && <small className="testScope">{t("targetScope")}</small>}
+      <details
+        className="advanced clientSetup"
+        open={full || custom}
+        onToggle={(e) => {
+          if (full && !e.currentTarget.open) {
+            e.currentTarget.open = true;
+            return;
+          }
+          customize(e.currentTarget.open);
+          if (!e.currentTarget.open) {
+            setOS(platform());
+            chooseClient(recommended(platform()));
+            select(0);
+          }
+        }}
+      >
+        <summary>{t("moreClients")}</summary>
+        <div className="setupGrid connectionChoices">
           <label>
-            <span>{t("connectionType")}</span>
+            <span>
+              <Icon size={17} />
+              {t("deviceOS")}
+              {os === platform() && (
+                <small className="setupFlag">{t("thisSystem")}</small>
+              )}
+            </span>
             <select
-              disabled={busy || !!fixed}
-              value={active}
+              value={os}
+              disabled={busy}
               onChange={(e) => {
-                setProtocol(e.target.value);
-                setServer(0);
-                clear();
+                const next = e.target.value as OS;
+                setOS(next);
+                select(0);
+                chooseClient(recommended(next));
               }}
             >
-              <option value="vless">{t("protocolDefault")}</option>
-              {showNative && !fixed && (
-                <>
-                  <option value="vision">TCP · REALITY + Vision</option>
-                  <option value="reality">TCP · REALITY</option>
-                </>
-              )}
-              {!vlessOnly && <option value="trojan">Trojan</option>}
-              {!vlessOnly && client !== "v2rayjson" && (
-                <option value="ss">Shadowsocks</option>
-              )}
+              {systems.map((v) => (
+                <option key={v} value={v}>
+                  {osLabel(v)}
+                </option>
+              ))}
             </select>
           </label>
           <label>
-            <span>{t("singleServer")}</span>
-            <select
-              disabled={busy}
-              value={server}
-              onChange={(e) => {
-                setServer(+e.target.value);
-                clear();
-              }}
-            >
-              <option value={0}>{t("availableSet")}</option>
-              {server > 0 && !available && (
-                <option value={server} disabled>
-                  {t("offline")}
-                </option>
+            <span>
+              <Laptop size={17} />
+              {t("chooseApp")}
+              {app === recommended(os) && (
+                <small className="setupFlag">{t("recommendedApp")}</small>
               )}
-              {options.map((n) => (
-                <option value={n.id} key={n.id}>
-                  {bilingual(n.display_name, n.display_en) ||
-                    n.region ||
-                    n.name}{" "}
-                  · {n.name} · {n.rate / 100}×
+            </span>
+            <select
+              value={app}
+              disabled={busy}
+              onChange={(e) => chooseClient(e.target.value as Client)}
+            >
+              {apps.slice(0, 4).map((v) => (
+                <option key={v} value={v}>
+                  {targetApp(os, v)}
                 </option>
               ))}
+              <optgroup label={t("routeFormats")}>
+                {apps.slice(4).map((v) => (
+                  <option key={v} value={v}>
+                    {targetApp(os, v)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
         </div>
-        {native && (
-          <p className="setupHelp">{t(busy ? "nativeWait" : "nativeHelp")}</p>
+        <Button
+          variant="outline"
+          data-import="download"
+          disabled={busy || !ok}
+          onClick={() => start("download")}
+        >
+          <ArrowDownToLine />
+          {t("downloadSetup")}
+        </Button>
+        <p className="setupHelp">
+          {!available
+            ? t("clientPending")
+            : client === "mihomo-live"
+              ? t("dynamicNote").replace(
+                  "{hours}",
+                  String(s.settings[0].refresh_hours),
+                )
+              : t("staticNote").replace(
+                  "{hours}",
+                  String(s.settings[0].refresh_hours),
+                )}
+        </p>
+        {reuse.length > 0 && (
+          <details
+            className="advanced"
+            open={full || manual !== 0 || undefined}
+          >
+            <summary>{t("existingDevice")}</summary>
+            <label>
+              {t("reuseHelp")}
+              <select
+                data-slot="existing"
+                disabled={busy}
+                value={manual}
+                onChange={(e) => {
+                  select(+e.target.value);
+                  clear();
+                }}
+              >
+                <option value={0}>{t("automaticDevice")}</option>
+                {reuse.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                    {d.sub_primary ? " · " + t("primaryProfile") : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </details>
         )}
-        {active === "ss" && <p className="setupHelp">{t("protocolSS")}</p>}
+        {full && <p className="setupHelp">{t("fullDeviceHelp")}</p>}
+        <details className="advanced">
+          <summary>{t("protocolOptions")}</summary>
+          <div className="setupGrid">
+            <label>
+              <span>{t("connectionType")}</span>
+              <select
+                disabled={busy || !!fixed}
+                value={active}
+                onChange={(e) => {
+                  setProtocol(e.target.value);
+                  setServer(0);
+                  clear();
+                }}
+              >
+                <option value="vless">{t("protocolDefault")}</option>
+                {showNative && !fixed && (
+                  <>
+                    <option value="vision">TCP · REALITY + Vision</option>
+                    <option value="reality">TCP · REALITY</option>
+                  </>
+                )}
+                {!vlessOnly && <option value="trojan">Trojan</option>}
+                {!vlessOnly && client !== "v2rayjson" && (
+                  <option value="ss">Shadowsocks</option>
+                )}
+              </select>
+            </label>
+            <label>
+              <span>{t("singleServer")}</span>
+              <select
+                disabled={busy}
+                value={server}
+                onChange={(e) => {
+                  setServer(+e.target.value);
+                  clear();
+                }}
+              >
+                <option value={0}>{t("availableSet")}</option>
+                {server > 0 && !available && (
+                  <option value={server} disabled>
+                    {t("offline")}
+                  </option>
+                )}
+                {options.map((n) => (
+                  <option value={n.id} key={n.id}>
+                    {bilingual(n.display_name, n.display_en) ||
+                      n.region ||
+                      n.name}{" "}
+                    · {n.name} · {n.rate / 100}×
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {native && (
+            <p className="setupHelp">{t(busy ? "nativeWait" : "nativeHelp")}</p>
+          )}
+          {active === "ss" && <p className="setupHelp">{t("protocolSS")}</p>}
+        </details>
       </details>
-      <div className="actions">
-        <Button variant="outline" onClick={() => go("devices")}>
+      <div className="actions quickLinks">
+        <Button variant="ghost" onClick={() => go("devices")}>
           {t("devices")}
         </Button>
         <Button
           variant="ghost"
           onClick={() => {
-            go("subscriptions");
+            if (!document.getElementById("nodeList")) go("subscriptions");
             requestAnimationFrame(() => {
               const heading = document.getElementById("nodeList");
               heading?.focus({ preventScroll: true });
@@ -616,45 +662,6 @@ export function Connect({ s, ask, go }: PageProps) {
           {t("lineList")}
         </Button>
       </div>
-      <details className="advanced">
-        <summary>{t("managePrivateLinks")}</summary>
-        <p>{t("resetAllHelp")}</p>
-        <Button
-          variant="danger"
-          disabled={busy}
-          data-reset-subscription="all"
-          onClick={() =>
-            ask({
-              action: "resetSubscription",
-              title: "resetAllLinks",
-              fields: [pass],
-              hint: t("resetAllHelp"),
-              after: () => {
-                clear();
-                unlock(undefined);
-                show("linksReset");
-              },
-            })
-          }
-        >
-          {t("resetAllLinks")}
-        </Button>
-      </details>
-      <details className="advanced">
-        <summary>
-          <QrCode size={16} />
-          {t("otherPhone")}
-        </summary>
-        <p>{t("scanHelp")}</p>
-        <img
-          loading="lazy"
-          className="shareCode"
-          width="192"
-          height="192"
-          alt={t("otherPhone")}
-          src={"/api/user/state?qr=connect&lang=" + lang()}
-        />
-      </details>
     </Panel>
   );
 }

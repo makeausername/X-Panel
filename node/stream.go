@@ -214,7 +214,7 @@ type readQueue struct {
 func newReadQueue() *readQueue {
 	q := &readQueue{make(chan []byte, streamDepth), make(chan []byte, streamDepth)}
 	for range streamDepth {
-		q.free <- make([]byte, streamChunk)
+		q.free <- nil
 	}
 	return q
 }
@@ -226,6 +226,9 @@ func (q *readQueue) read(ctx context.Context, src net.Conn) {
 		case <-ctx.Done():
 			return
 		case part = <-q.free:
+			if part == nil {
+				part = make([]byte, streamChunk)
+			}
 		}
 		_ = src.SetReadDeadline(time.Now().Add(90 * time.Second))
 		if ctx.Err() != nil {
@@ -240,21 +243,27 @@ func (q *readQueue) read(ctx context.Context, src net.Conn) {
 		}
 	}
 }
-func (q *readQueue) next(buf []byte) int {
-	part, ok := <-q.ready
+
+// Snapshot the depth before returning any credits to the reader. This
+// bounds a grant even when the source continuously supplies new bytes.
+func (q *readQueue) next(buf []byte) []byte {
+	first, ok := <-q.ready
 	if !ok {
-		return 0
+		return nil
 	}
-	// Snapshot depth so a continuous stream cannot starve small writes.
 	count := len(q.ready)
-	n := copy(buf, part)
-	q.free <- part[:cap(part)]
+	capacity := (count + 1) * streamChunk
+	if cap(buf) < capacity {
+		buf = make([]byte, capacity)
+	}
+	buf = append(buf[:0], first...)
+	q.free <- first[:cap(first)]
 	for range count {
-		part = <-q.ready
-		n += copy(buf[n:], part)
+		part := <-q.ready
+		buf = append(buf, part...)
 		q.free <- part[:cap(part)]
 	}
-	return n
+	return buf
 }
 func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, direction string) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -262,15 +271,24 @@ func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, dir
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); q.read(ctx, src) }()
 	defer func() { cancel(); _ = src.SetReadDeadline(time.Now()); <-stopped }()
-	buf := make([]byte, streamChunk*streamDepth)
+	var buf []byte
+	var prior []agent.Receipt
 	for ctx.Err() == nil {
-		n := q.next(buf)
+		buf = q.next(buf)
+		n := len(buf)
 		if n == 0 || ctx.Err() != nil || streamBacklog(dir) >= 100 {
 			return
 		}
-		c, e := streamPost(ctx, key, agent.Report{Token: token, Bytes: int64(n), Direction: direction})
+		c, e := streamPost(ctx, key, agent.Report{Token: token, Bytes: int64(n), Direction: direction, Receipts: prior})
 		if e != nil || c.Bytes <= 0 || c.Bytes > int64(n) || !validStreamBatch(c.Batch) {
 			return
+		}
+		if len(prior) > 0 {
+			if len(c.BatchAck) == 1 && c.BatchAck[0] == prior[0].Batch {
+				_ = os.Remove(filepath.Join(dir, prior[0].Batch+".receipt"))
+			}
+			// Unacknowledged files remain in the retry queue, even across downgrades.
+			prior = nil
 		}
 		// Reserve disk space before the write. A crash between network IO and
 		// receipt commit leaves an explicit unresolved marker, never a guessed bill.
@@ -285,8 +303,16 @@ func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, dir
 			_ = dst.SetWriteDeadline(time.Now().Add(8 * time.Second))
 			sent, writeErr = dst.Write(buf[:c.Bytes])
 		}
-		ok := recordDelivery(dir, key, c.Batch, sent)
-		if !ok || sent != n || writeErr != nil {
+		if !persistDelivery(dir, c.Batch, sent) {
+			return
+		}
+		// Combine only when the next bytes are already waiting. Never delay
+		// the final ACK on a quiet connection. Claims keep their original cap.
+		if c.BatchSupport && sent == n && writeErr == nil && len(q.ready) > 0 {
+			prior = []agent.Receipt{{Batch: c.Batch, Bytes: int64(sent)}}
+			continue
+		}
+		if !sendDelivery(key, filepath.Join(dir, c.Batch+".receipt")) || sent != n || writeErr != nil {
 			return
 		}
 	}
@@ -300,14 +326,27 @@ func validStreamBatch(b string) bool {
 	return err == nil
 }
 func streamBacklog(dir string) int {
-	unresolved, _ := filepath.Glob(filepath.Join(dir, "stream-*.inflight"))
-	return len(unresolved) + len(streamQueue(dir))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 100
+	}
+	n := 0
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "stream-") && (strings.HasSuffix(name, ".inflight") || strings.HasSuffix(name, ".receipt")) {
+			n++
+		}
+	}
+	return n
 }
 func streamQueue(dir string) []string {
 	names, _ := filepath.Glob(filepath.Join(dir, "stream-*.receipt"))
 	return names
 }
 func recordDelivery(dir, key, b string, sent int) bool {
+	return persistDelivery(dir, b, sent) && sendDelivery(key, filepath.Join(dir, b+".receipt"))
+}
+func persistDelivery(dir, b string, sent int) bool {
 	if !validStreamBatch(b) || sent < 0 || sent > 1<<20 {
 		return false
 	}
@@ -317,7 +356,7 @@ func recordDelivery(dir, key, b string, sent int) bool {
 		return false
 	}
 	_ = os.Remove(filepath.Join(dir, b+".inflight"))
-	return sendDelivery(key, file)
+	return true
 }
 func sendDelivery(key, file string) bool {
 	b := strings.TrimSuffix(filepath.Base(file), ".receipt")
@@ -340,8 +379,36 @@ func sendDelivery(key, file string) bool {
 	return err == nil || os.IsNotExist(err)
 }
 func flushStreams(dir, key string) {
-	for i, file := range streamQueue(dir) {
-		if i >= 32 || !sendDelivery(key, file) {
+	files := streamQueue(dir)
+	files = files[:min(32, len(files))]
+	if len(files) > 1 {
+		group := make([]agent.Receipt, 0, len(files))
+		for _, file := range files {
+			batch := strings.TrimSuffix(filepath.Base(file), ".receipt")
+			data, err := os.ReadFile(file)
+			size, e := strconv.ParseInt(string(data), 10, 64)
+			if !validStreamBatch(batch) || e != nil || err != nil || size < 0 || size > 1<<20 {
+				break
+			}
+			group = append(group, agent.Receipt{Batch: batch, Bytes: size})
+		}
+		if len(group) == len(files) {
+			ack, err := agent.Post("complete", key, agent.Report{Receipts: group})
+			if err == nil && len(ack.BatchAck) == len(group) {
+				for i, row := range group {
+					if row.Batch != ack.BatchAck[i] {
+						return
+					}
+				}
+				for _, file := range files {
+					_ = os.Remove(file)
+				}
+				return
+			}
+		}
+	}
+	for _, file := range files {
+		if !sendDelivery(key, file) {
 			return
 		}
 	}

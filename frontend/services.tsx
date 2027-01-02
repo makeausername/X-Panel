@@ -1,6 +1,8 @@
 import { Connect, platform, type ClientKind } from "./connect";
 export { Connect };
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { call } from "../shared/ui";
 
 import {
   Button,
@@ -189,7 +191,7 @@ function nodeHealth(n: LocationRow) {
 const displayName = (n: LocationRow) =>
   bilingual(n.display_name, n.display_en) || n.name;
 
-function NodeList({ nodes = [] }: { nodes?: State["locations"] }) {
+export function NodeList({ nodes = [] }: { nodes?: State["locations"] }) {
   return (
     <section className="panel nodeOverview" aria-labelledby="nodeList">
       <h3 id="nodeList" tabIndex={-1}>
@@ -217,6 +219,23 @@ function NodeList({ nodes = [] }: { nodes?: State["locations"] }) {
 }
 
 export function Subscriptions(props: PageProps) {
+  const [historyOpen, setHistory] = useState(false);
+  const records = useQuery({
+    queryKey: ["user", "records", props.s.me?.[0].id],
+    enabled: historyOpen,
+    queryFn: async () => {
+      const data = await call(
+        "",
+        undefined,
+        new URLSearchParams({ view: "records" }),
+      );
+      if (data.me?.[0]?.id !== props.s.me?.[0].id) {
+        location.reload();
+        throw Error(t("loginError"));
+      }
+      return data;
+    },
+  });
   const { s, ask, go } = props;
   const [profile, set] = useState<Result>(),
     [format, setFormat] = useState("json"),
@@ -321,10 +340,21 @@ export function Subscriptions(props: PageProps) {
       <Connect {...props} />
       <NodeList nodes={s.locations} />
       <section className="panel subscriptionTools">
-        <details className="advanced">
+        <details
+          className="advanced"
+          onToggle={(e) => setHistory(e.currentTarget.open)}
+        >
           <summary>{t("history")}</summary>
           <div className="recordStack">
-            <Records {...props} />
+            {records.data ? (
+              <Records {...props} s={records.data} />
+            ) : records.isError ? (
+              <Button onClick={() => void records.refetch()}>
+                {t("retry")}
+              </Button>
+            ) : (
+              t("loading")
+            )}
           </div>
         </details>
         <details className="advanced">

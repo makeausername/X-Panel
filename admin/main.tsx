@@ -8,7 +8,10 @@ import {
   Directory,
   Jobs,
 } from "./operations";
-import { Studio } from "./Studio";
+import { lazy, Suspense } from "react";
+const Studio = lazy(() =>
+  import("./Studio").then((m) => ({ default: m.Studio })),
+);
 import { Library, Branding } from "./brand";
 import { IdentityTools, Refunds, Incidents } from "../shared/operations";
 import {
@@ -160,7 +163,11 @@ function Admin(props: PageProps) {
     case "library":
       return <Library {...props} />;
     case "studio":
-      return <Studio {...props} />;
+      return (
+        <Suspense fallback={t("loading")}>
+          <Studio {...props} />
+        </Suspense>
+      );
     case "branding":
       return <Branding {...props} />;
     case "tasks":
@@ -174,12 +181,17 @@ function Admin(props: PageProps) {
         <Panel
           title="people"
           tools={
-            <input
-              aria-label={t("search")}
-              placeholder={t("search")}
-              value={search}
-              onChange={(e) => find(e.target.value)}
-            />
+            <div className="actions">
+              <Button variant="outline" onClick={() => go("directory")}>
+                {t("directory")}
+              </Button>
+              <input
+                aria-label={t("search")}
+                placeholder={t("search")}
+                value={search}
+                onChange={(e) => find(e.target.value)}
+              />
+            </div>
           }
         >
           {s.integration && can() && (
@@ -497,26 +509,36 @@ function Admin(props: PageProps) {
           <Panel
             title="health"
             tools={
-              can("tech") &&
-              (!s.integration || !!unusedHosts(s)?.length) && (
-                <Button
-                  onClick={() =>
-                    ask({
-                      action: "node",
-                      title: "enroll",
-                      hint: t("enrollHint"),
-                      fields: [
-                        ["name", "name", unusedHosts(s)?.[0], unusedHosts(s)],
-                        ["group", "group", "default"],
-                        pass,
-                      ],
-                    })
-                  }
-                >
-                  <Plus />
-                  {t("enroll")}
+              <div className="actions">
+                <Button variant="outline" onClick={() => go("fleet")}>
+                  {t("fleet")}
                 </Button>
-              )
+                {can("tech") &&
+                  (!s.integration || !!unusedHosts(s)?.length) && (
+                    <Button
+                      onClick={() =>
+                        ask({
+                          action: "node",
+                          title: "enroll",
+                          hint: t("enrollHint"),
+                          fields: [
+                            [
+                              "name",
+                              "name",
+                              unusedHosts(s)?.[0],
+                              unusedHosts(s),
+                            ],
+                            ["group", "group", "default"],
+                            pass,
+                          ],
+                        })
+                      }
+                    >
+                      <Plus />
+                      {t("enroll")}
+                    </Button>
+                  )}
+              </div>
             }
           >
             {s.nodes!.map((n) => (

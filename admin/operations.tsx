@@ -38,7 +38,7 @@ export function Directory({ s, ask }: PageProps) {
       const next = await call(
         "",
         undefined,
-        new URLSearchParams({ q: query, page: String(p) }),
+        new URLSearchParams({ view: "directory", q: query, page: String(p) }),
       );
       set(next.accounts ?? []);
       setDirectory(next);
@@ -621,6 +621,12 @@ export function Network(props: PageProps) {
                       n.latency +
                       " ms"
                     : "—",
+                ],
+                [
+                  "nativeSlots",
+                  (n.native_count ?? 0) +
+                    " / 2048" +
+                    (n.native_overflow ? " · " + t("nativeOverflow") : ""),
                 ],
                 ["memory", dataSize(Math.round(n.memory / 1048576))],
                 ["cpuTime", n.cpu_ms + " ms"],

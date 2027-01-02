@@ -21,6 +21,7 @@ import (
 
 type snapshot struct {
 	Poll        uint64
+	Stamp       string `json:"-"`
 	Revision    int64
 	Maintenance bool
 	Users       []agent.User
@@ -47,7 +48,11 @@ func syncOnce(path, key string) error {
 	port, _ := strconv.Atoi(os.Getenv("XP_PORT"))
 	var known map[int64]string
 	var summary []string
-	if s.Poll%20 != 0 {
+	stamp := s.Stamp
+	if s.Poll%20 == 0 || s.Pending.Batch != "" {
+		stamp = ""
+	}
+	if s.Poll%20 != 0 && stamp == "" {
 		if len(s.Users) > 1000 {
 			summary = agent.Summary(s.Users)
 		} else {
@@ -65,19 +70,29 @@ func syncOnce(path, key string) error {
 		port = 443
 	}
 	pending := inflight(filepath.Dir(path))
-	cfg, err := agent.Post("node", key, agent.Report{Unresolved: pending, Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, XraySet: xr, BoxSet: box, Connections: len(slots), Known: known, Summary: summary, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	cfg, err := agent.Post("node", key, agent.Report{Stamp: stamp, Unresolved: pending, Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, XraySet: xr, BoxSet: box, Connections: len(slots), Known: known, Summary: summary, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
 	if cfg.Revision < s.Revision || cfg.Revision == 0 || cfg.Ack != s.Pending.Batch {
 		return errors.New("version/ack mismatch")
 	}
+	if cfg.Unchanged {
+		if stamp == "" || stamp != cfg.Stamp || s.Revision != cfg.Revision || s.Maintenance != cfg.Maintenance || len(pending) > 0 {
+			return errors.New("invalid sync acknowledgement")
+		}
+		next := *s
+		next.Seen = time.Now()
+		next.Poll++
+		current.Store(&next)
+		return nil
+	}
 	clearConfirmed(filepath.Dir(path), pending, cfg.Resolved)
 	users, err := agent.Apply(s.Users, cfg)
 	if err != nil {
 		return err
 	}
-	next := &snapshot{Poll: s.Poll + 1, Revision: cfg.Revision, Maintenance: cfg.Maintenance, Users: users, Seen: time.Now()}
+	next := &snapshot{Stamp: cfg.Stamp, Poll: s.Poll + 1, Revision: cfg.Revision, Maintenance: cfg.Maintenance, Users: users, Seen: time.Now()}
 	if len(cfg.Samples) > 0 {
 		next.Pending = cfg.Samples[0]
 	}
@@ -159,6 +174,7 @@ func main() {
 	} else if !os.IsNotExist(err) {
 		log.Fatal(err)
 	}
+	s.Poll = 0
 	current.Store(&s)
 	startCompanion(dir, key)
 	socket, err := net.Listen("tcp", bind+os.Getenv("XP_PORT"))

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,13 +20,16 @@ func TestReadAhead(t *testing.T) {
 	q := newReadQueue()
 	buf := make([]byte, streamDepth*streamChunk)
 	for i := range streamDepth {
-		part := <-q.free
+		if <-q.free != nil {
+			t.Fatal("allocated before the first read")
+		}
+		part := make([]byte, streamChunk)
 		for j := range part {
 			part[j] = byte(i + 1)
 		}
 		q.ready <- part
 	}
-	if n := q.next(buf); n != len(buf) || len(q.free) != streamDepth {
+	if n := len(q.next(buf)); n != len(buf) || len(q.free) != streamDepth {
 		t.Fatal("batch size or credit leak")
 	}
 	for i := range streamDepth {
@@ -41,11 +45,11 @@ func TestReadAhead(t *testing.T) {
 	if _, err := b.Write([]byte("hi")); err != nil {
 		t.Fatal(err)
 	}
-	if n := q.next(buf); n != 2 || string(buf[:n]) != "hi" {
+	if n := len(q.next(buf)); n != 2 || string(buf[:n]) != "hi" {
 		t.Fatal("small writes must not wait for a full batch")
 	}
 	b.Close()
-	if q.next(buf) != 0 {
+	if len(q.next(buf)) != 0 {
 		t.Fatal("EOF")
 	}
 }
@@ -54,12 +58,17 @@ func BenchmarkQueuedReads(b *testing.B) {
 	buf := make([]byte, streamDepth*streamChunk)
 	b.SetBytes(int64(len(buf)))
 	b.ReportAllocs()
+	for range streamDepth {
+		<-q.free
+		q.ready <- make([]byte, streamChunk)
+	}
+	_ = q.next(buf)
 	b.ResetTimer()
 	for b.Loop() {
 		for range streamDepth {
 			q.ready <- <-q.free
 		}
-		if q.next(buf) != len(buf) {
+		if len(q.next(buf)) != len(buf) {
 			b.Fatal("short")
 		}
 	}
@@ -69,10 +78,18 @@ func BenchmarkQueuedReads(b *testing.B) {
 // writes fixed 64 KiB chunks. Hold the first response until the pipe reader
 // has queued more data to make the test independent of machine speed.
 func TestStreamRoundTrips(t *testing.T) {
-	const chunks = 16
-	payload := bytes.Repeat([]byte("0123456789abcdef"), streamChunk*chunks/16)
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("batch-%v", enabled), func(t *testing.T) { runStream(t, enabled) })
+	}
+}
+func runStream(t *testing.T, enabled bool) {
+	chunks := 16
+	if os.Getenv("XP_LONG_STREAM") == "1" {
+		chunks = 1 << 14
+	}
+	payload := bytes.Repeat([]byte("0123456789abcdef"), streamChunk/16)
 	var mu sync.Mutex
-	var grants, confirmed int
+	var grants, confirmed, combined int
 	pending := map[string]int64{}
 	caughtUp := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +116,17 @@ func TestStreamRoundTrips(t *testing.T) {
 			}
 			batch := fmt.Sprintf("stream-%032x", grants)
 			pending[batch] = msg.Bytes
-			json.NewEncoder(w).Encode(agent.Config{Speed: 10000, Scope: 819, Bytes: msg.Bytes, Batch: batch})
+			cfg := agent.Config{Speed: 10000, Scope: 819, Bytes: msg.Bytes, Batch: batch, BatchSupport: enabled}
+			for _, receipt := range msg.Receipts {
+				if !enabled || receipt.Bytes != pending[receipt.Batch] || receipt.Bytes == 0 || len(msg.Receipts) != 1 {
+					t.Error("bad prior receipt")
+				}
+				combined++
+				confirmed += int(receipt.Bytes)
+				delete(pending, receipt.Batch)
+				cfg.BatchAck = append(cfg.BatchAck, receipt.Batch)
+			}
+			json.NewEncoder(w).Encode(cfg)
 		case "/sync/v1/complete":
 			if msg.Bytes != pending[msg.Batch] || msg.Bytes == 0 {
 				t.Error("wrong receipt")
@@ -124,7 +151,7 @@ func TestStreamRoundTrips(t *testing.T) {
 	go func() {
 		defer in.Close()
 		for i := range chunks {
-			if _, err := in.Write(payload[i*streamChunk : (i+1)*streamChunk]); err != nil {
+			if _, err := in.Write(payload); err != nil {
 				return
 			}
 			if i == 3 {
@@ -136,12 +163,21 @@ func TestStreamRoundTrips(t *testing.T) {
 		defer sink.Close()
 		transferStream(t.Context(), sink, source, dir, strings.Repeat("a", 64), strings.Repeat("c", 32), "download")
 	}()
-	_ = out.SetReadDeadline(time.Now().Add(12 * time.Second))
-	got, err := io.ReadAll(out)
+	_ = out.SetReadDeadline(time.Now().Add(12*time.Second + time.Duration(chunks)*10*time.Millisecond))
+	got := make([]byte, streamChunk)
+	for range chunks {
+		if _, err := io.ReadFull(out, got); err != nil || !bytes.Equal(got, payload) {
+			t.Fatal("incorrect transfer", err)
+		}
+	}
+	n, err := out.Read(got)
 	mu.Lock()
 	defer mu.Unlock()
-	if err != nil || !bytes.Equal(payload, got) || len(pending) > 0 || confirmed != len(got) || streamBacklog(dir) != 0 || grants >= chunks {
+	if err != io.EOF || n != 0 || len(pending) > 0 || confirmed != streamChunk*chunks || streamBacklog(dir) != 0 || grants >= chunks {
 		t.Fatal("stream or accounting mismatch", len(got), confirmed, grants, err)
 	}
-	t.Logf("1 MiB: %d panel requests vs %d with per-chunk settlement", 2*grants, 2*chunks)
+	if enabled && combined == 0 {
+		t.Fatal("queued data should piggyback at least one receipt")
+	}
+	t.Logf("%d MiB: %d panel requests, %d combined receipts", confirmed>>20, 2*grants-combined, combined)
 }

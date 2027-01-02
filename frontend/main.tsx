@@ -1,6 +1,12 @@
-import { Connect, Clients, Subscriptions, WalletPage } from "./services";
+import {
+  Connect,
+  NodeList,
+  Clients,
+  Subscriptions,
+  WalletPage,
+} from "./services";
 import { Incidents, IdentityTools, Refunds } from "../shared/operations";
-import { CloudDownload, WalletCards, ShieldAlert } from "lucide-react";
+import { CloudDownload, QrCode, WalletCards, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import {
   House,
@@ -431,7 +437,22 @@ function Portal(props: PageProps) {
     case "guide":
       return (
         <>
-          <Clients {...props} />
+          <Clients {...props} />{" "}
+          <details className="advanced">
+            <summary>
+              <QrCode size={16} />
+              {t("otherPhone")}
+            </summary>
+            <p>{t("scanHelp")}</p>
+            <img
+              loading="lazy"
+              className="shareCode"
+              width="192"
+              height="192"
+              alt={t("otherPhone")}
+              src={"/api/user/state?qr=connect&lang=" + lang()}
+            />
+          </details>
           <Panel title="step1">
             <div className="actions">
               {["Windows", "macOS", "Android", "iOS", "Linux"].map((p) => (
@@ -500,6 +521,75 @@ function Portal(props: PageProps) {
     case "rewards":
       return (
         <>
+          <Panel title="rewards">
+            <p>
+              {brand.reward_days > 0
+                ? brand.reward_days + " " + t("dayBonusHint")
+                : brand.reward +
+                  "% · " +
+                  t(brand.first_only ? "firstRewardHint" : "rewardInfo")}
+            </p>
+            {link && brand.registration && (
+              <p>
+                {brand.invite_limit > 0 && (
+                  <span>
+                    {t("codeUsage")} {link.used} / {brand.invite_limit}{" "}
+                  </span>
+                )}
+                {link.until_date && (
+                  <span>
+                    {t("codeEnds")} {date(link.until_date)}
+                  </span>
+                )}
+                {!link.active && <strong> {t("codeSpent")}</strong>}
+              </p>
+            )}
+            {s.inviteCode && link?.active !== false && brand.registration && (
+              <>
+                <p>{t("referralLink")}</p>
+                <Secret
+                  value={
+                    location.origin +
+                    "/register?ref=" +
+                    s.inviteCode +
+                    "&lang=" +
+                    lang()
+                  }
+                />
+                <details className="advanced">
+                  <summary>{t("inviteQR")}</summary>
+                  <img
+                    className="shareCode"
+                    width="192"
+                    height="192"
+                    loading="lazy"
+                    alt={t("inviteQR")}
+                    src={
+                      "/api/user/state?qr=invite&lang=" +
+                      lang() +
+                      "&v=" +
+                      encodeURIComponent(s.inviteCode.slice(-8))
+                    }
+                  />
+                  <p>{t("invite")}</p>
+                  <Secret value={s.inviteCode} />
+                </details>
+              </>
+            )}
+            <Button
+              variant="outline"
+              onClick={() =>
+                ask({
+                  action: "rotateInvite",
+                  title: "rotateInvite",
+                  hint: t("rotateHint"),
+                  fields: [pass],
+                })
+              }
+            >
+              {t("rotateInvite")}
+            </Button>
+          </Panel>
           <Stats
             items={[
               ["conversions", s.conversions ?? 0],
@@ -528,75 +618,6 @@ function Portal(props: PageProps) {
               />
             </details>
           )}
-          <Panel title="rewards">
-            <p>
-              {brand.reward_days > 0
-                ? brand.reward_days + " " + t("dayBonusHint")
-                : brand.reward +
-                  "% · " +
-                  t(brand.first_only ? "firstRewardHint" : "rewardInfo")}
-            </p>
-            {link && brand.registration && (
-              <p>
-                {brand.invite_limit > 0 && (
-                  <span>
-                    {t("codeUsage")} {link.used} / {brand.invite_limit}{" "}
-                  </span>
-                )}
-                {link.until_date && (
-                  <span>
-                    {t("codeEnds")} {date(link.until_date)}
-                  </span>
-                )}
-                {!link.active && <strong> {t("codeSpent")}</strong>}
-              </p>
-            )}
-            {s.inviteCode && link?.active !== false && brand.registration && (
-              <>
-                <details className="advanced">
-                  <summary>{t("inviteQR")}</summary>
-                  <img
-                    className="shareCode"
-                    width="192"
-                    height="192"
-                    loading="lazy"
-                    alt={t("inviteQR")}
-                    src={
-                      "/api/user/state?qr=invite&lang=" +
-                      lang() +
-                      "&v=" +
-                      encodeURIComponent(s.inviteCode.slice(-8))
-                    }
-                  />
-                </details>
-                <p>{t("invite")}</p>
-                <Secret value={s.inviteCode} />
-                <p>{t("referralLink")}</p>
-                <Secret
-                  value={
-                    location.origin +
-                    "/register?ref=" +
-                    s.inviteCode +
-                    "&lang=" +
-                    lang()
-                  }
-                />
-              </>
-            )}
-            <Button
-              variant="outline"
-              onClick={() =>
-                ask({
-                  action: "rotateInvite",
-                  title: "rotateInvite",
-                  hint: t("rotateHint"),
-                  fields: [pass],
-                })
-              }
-            >
-              {t("rotateInvite")}
-            </Button>
-          </Panel>
           <Panel title="netRewards">
             <p>
               {s.rewardTotals
@@ -772,8 +793,9 @@ function Portal(props: PageProps) {
             />
           )}
           {a && (
-            <div id="setupStart" tabIndex={-1}>
+            <div className="recordStack" id="setupStart" tabIndex={-1}>
               <Connect {...props} />
+              <NodeList nodes={s.locations} />
             </div>
           )}
           {s.orders?.some(

@@ -107,6 +107,8 @@ export interface NodeInfo {
   min_level: number;
   all_groups: boolean;
   native_ready: boolean;
+  native_count?: number;
+  native_overflow?: boolean;
   display_name: string;
   display_en: string;
   reset_day: number;
@@ -460,6 +462,7 @@ export interface State {
 }
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
+  actor?: number;
   qr?: string;
   ready?: boolean;
   ttl?: number;

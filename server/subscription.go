@@ -88,13 +88,13 @@ func (r *request) readFeed(secret string) M {
 	var tier int32
 	var end, until, start time.Time
 	allowed(r.row(`select s.uid,d.id,s.group_name,coalesce((s.effective->>'level')::int,0),s.quota,(s.units*1048576)::bigint,s.speed,s.ends,s.paid_until,s.cycle_start,d.stream_digest is not null,d.feed_nonce is not null,coalesce((s.effective->>'ip_cap')::int,0)>0,
- (select coalesce(sum(raw_bytes::numeric*rate),0)::bigint from measured_usage m where m.uid=s.uid and m.happened>=s.cycle_start and m.happened<s.ends and m.direction='upload')
- from devices d join measured_service s using(uid) join accounts a on a.id=d.uid
+ s.uploaded::bigint
+ from devices d join xp_meter s using(uid) join accounts a on a.id=d.uid
  where d.feed_digest=$1 and d.profile_digest=$2 and not a.suspended and not a.subscription_paused and s.units<s.quota*100
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
 		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &tier, &quota, &units, &speed, &end, &until, &start, &stream, &reusable, &strict, &uploaded) == nil)
-	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build,n.native_key,n.native_sid,n.display_name,n.display_en,n.xray_ready,n.box_ready,coalesce(n.heartbeat>=(select issued from devices where id=$5),false) from nodes n
+	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build,n.native_key,n.native_sid,n.display_name,n.display_en,n.xray_ready,n.box_ready,coalesce(n.heartbeat>=(select issued from devices where id=$5),false) and (not n.native_overflow or $5=any(n.native_profiles)) from nodes n
  where xp_route(n,$1,$4) and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3::bigint and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units, tier, device)
 	check(err)
 	defer rows.Close()

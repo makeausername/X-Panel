@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"maps"
 	"net/mail"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 //go:embed migrations/006_storefront.sql
@@ -257,10 +259,39 @@ func (r *request) studio() M {
 var routeSections = map[string]string{"/pricing": "plans", "/docs": "guide", "/download": "downloads", "/status": "status", "/terms": "terms"}
 var paths = []string{"/", "/pricing", "/docs", "/download", "/status", "/terms"}
 
+// The published shell is immutable for the lifetime of an image.
+var siteShell = sync.OnceValues(func() ([]byte, error) { return os.ReadFile("dist/site/index.html") })
+
+// A publication is append-only. Recheck its ID on every request and never
+// share drafts, prices, availability or personalized responses.
+type publishedDesign struct {
+	sync.RWMutex
+	id     int64
+	value  design
+	loaded bool
+}
+
+func (r *request) publishedDesign() design {
+	id := r.count("select coalesce(max(id),0) from storefront where published")
+	c := &r.site
+	c.RLock()
+	d, hit := c.value, c.loaded && c.id == id
+	c.RUnlock()
+	if !hit {
+		id, d = r.readDesign("published")
+		c.Lock()
+		c.id, c.value, c.loaded = id, d, true
+		c.Unlock()
+	}
+	// publicPage redacts hidden content in place.
+	d.Copy = maps.Clone(d.Copy)
+	d.Custom = slices.Clone(d.Custom)
+	return d
+}
 func (r *request) publicPage() {
 	c := r.c
 	path := c.Request.URL.Path
-	_, d := r.readDesign("published")
+	d := r.publishedDesign()
 	if path == "/" {
 		if ref := invitation(c.Query("ref")); ref != "" {
 			c.Redirect(302, "/register?ref="+ref)
@@ -387,7 +418,7 @@ func (r *request) publicPage() {
 	}
 	raw, err := json.Marshal(model)
 	check(err)
-	shell, err := os.ReadFile("dist/site/index.html")
+	shell, err := siteShell()
 	check(err)
 	esc := html.EscapeString
 	theme := d.Theme

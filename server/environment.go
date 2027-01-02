@@ -193,7 +193,7 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema + "\n" + byteSchema + "\n" + streamSchema + "\n" + downloadSchema + "\n" + groupSchema + "\n" + levelSchema + "\n" + businessSchema + "\n" + importSchema + "\n" + subscriptionSchema + "\n" + tradingSchema
+	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema + "\n" + byteSchema + "\n" + streamSchema + "\n" + downloadSchema + "\n" + groupSchema + "\n" + levelSchema + "\n" + businessSchema + "\n" + importSchema + "\n" + subscriptionSchema + "\n" + tradingSchema + "\n" + perfSchema
 	if mode == "rehearsal" || mode == "staging" {
 		var safe bool
 		role := "xp_runtime"
@@ -242,6 +242,7 @@ func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) erro
  REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM xp_runtime;
  GRANT SELECT ON ALL TABLES IN SCHEMA public TO xp_runtime;
  GRANT INSERT ON accounts, sessions, events, audit, storefront TO xp_runtime;
+ GRANT INSERT, UPDATE ON sync_versions TO xp_runtime;
  GRANT UPDATE(last_step,recovery) ON accounts TO xp_runtime;
  GRANT UPDATE(id) ON settings TO xp_runtime;
  GRANT DELETE ON sessions TO xp_runtime;

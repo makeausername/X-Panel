@@ -82,3 +82,38 @@ func TestPendingSurvivesUntilValidAcknowledgement(t *testing.T) {
 		t.Fatal("valid acknowledgement did not replace the pending batch and revoke old user")
 	}
 }
+
+func TestUnchangedHeartbeat(t *testing.T) {
+	previous := current.Load()
+	t.Cleanup(func() { current.Store(previous) })
+	path := filepath.Join(t.TempDir(), "state.json")
+	before := &snapshot{Stamp: "known", Revision: 8, Poll: 1, Users: []agent.User{{UID: 17, Remaining: 20}}}
+	current.Store(before)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg agent.Report
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || len(msg.Known) != 0 || len(msg.Summary) != 0 {
+			t.Error("unexpected inventory")
+		}
+		_ = json.NewEncoder(w).Encode(agent.Config{Unchanged: true, Stamp: "known", Revision: 8})
+	}))
+	defer srv.Close()
+	t.Setenv("XP_ORIGIN", srv.URL)
+	t.Setenv("XP_LINK", "")
+	key := strings.Repeat("x", 32)
+	if err := syncOnce(path, key); err != nil {
+		t.Fatal(err)
+	}
+	next := current.Load()
+	if len(next.Users) != 1 || next.Users[0].UID != 17 || next.Poll != 2 || !next.Seen.After(before.Seen) {
+		t.Fatal("lost current state")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("heartbeat rewrote state")
+	}
+	for _, bad := range []snapshot{{Stamp: "unknown", Revision: 8, Poll: 1}, {Stamp: "known", Revision: 8, Poll: 20}, {Stamp: "known", Revision: 8, Poll: 1, Maintenance: true}} {
+		current.Store(&bad)
+		if syncOnce(path, key) == nil || current.Load() != &bad {
+			t.Fatal("accepted unverified cache")
+		}
+	}
+}

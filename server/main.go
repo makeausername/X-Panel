@@ -23,6 +23,7 @@ import (
 	"time"
 	_ "time/tzdata"
 	"xpanel.local/server/store"
+	"xpanel.local/shared/agent"
 )
 
 //go:embed migrations/001_local.sql
@@ -70,16 +71,21 @@ var subscriptionSchema string
 //go:embed migrations/017_operations.sql
 var tradingSchema string
 
+//go:embed migrations/018_performance.sql
+var perfSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
 type M = map[string]any
 type app struct {
+	site                        publishedDesign
 	edge                        string
 	gateway                     *gateway
 	rehearsal                   bool
 	db                          *sql.DB
 	setup, probe, agent, origin string
+	writes                      writeWindow
 }
 type request struct {
 	*app
@@ -93,6 +99,9 @@ type request struct {
 	session             string
 }
 type fields struct {
+	Compact    bool
+	Stamp      string
+	Receipts   []agent.Receipt
 	Confirmed  *int64
 	Unresolved []string
 	Design     string
@@ -297,6 +306,11 @@ func (a *app) handle(c *gin.Context) {
 		valid(r.area == "admin" || r.area == "user")
 		r.identify()
 		if write {
+			bucket := fmt.Sprintf("%s/%d", r.area, r.me.ID)
+			if !a.writes.allow(bucket, 120) {
+				c.Header("Retry-After", "60")
+				panic(failure{429, "rate"})
+			}
 			data = r.command()
 			check(r.q.WriteAudit(ctx, store.WriteAuditParams{Actor: sql.NullInt64{Int64: r.me.ID, Valid: r.me.ID != 0}, Action: r.action, Target: fmt.Sprint(r.in.ID), Trace: r.trace}))
 		} else {
@@ -329,9 +343,7 @@ func (a *app) router() http.Handler {
 	g := gin.New()
 	g.RedirectTrailingSlash = false
 	check(g.SetTrustedProxies(nil))
-	var lock sync.Mutex
-	var window time.Time
-	var calls int
+	var overload writeWindow
 	g.Use(func(c *gin.Context) {
 		scheme, connect := "http://", "'self' http://127.0.0.1:*"
 		if a.rehearsal {
@@ -357,15 +369,8 @@ func (a *app) router() http.Handler {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Content-Security-Policy", "default-src 'self'; connect-src "+connect+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		if c.Request.Method == "POST" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			lock.Lock()
-			if time.Now().After(window) {
-				window = time.Now().Add(time.Minute)
-				calls = 0
-			}
-			calls++
-			n := calls
-			lock.Unlock()
-			if n > 120 {
+			if !overload.allow("all", 1200) {
+				c.Header("Retry-After", "60")
 				c.AbortWithStatusJSON(429, M{"error": "rate"})
 				return
 			}
@@ -504,4 +509,26 @@ func main() {
 	}
 	stop()
 	<-done
+}
+
+// Account buckets use the authenticated identity, never a caller-provided ID.
+type writeWindow struct {
+	mu     sync.Mutex
+	end    time.Time
+	counts map[string]int
+}
+
+func (w *writeWindow) allow(key string, limit int) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := time.Now()
+	if !now.Before(w.end) {
+		w.end = now.Add(time.Minute)
+		w.counts = make(map[string]int)
+	}
+	if w.counts[key] >= limit {
+		return false
+	}
+	w.counts[key]++
+	return true
 }

@@ -4,7 +4,9 @@
 
 ## 1. 工作范围与项目隔离
 
-当前为 [J 运营能力](docs/ROADMAP.md#j1)，沿用 [I 长期订阅](docs/ROADMAP.md#i1)，沿用 [H 订阅简化](docs/ROADMAP.md#h1)，保留 [G1–G12 业务完整性](docs/ROADMAP.md#g1)，保留 [F 多内核与等级](docs/ROADMAP.md#f1)，沿用 [E 订阅和节点兼容](docs/ROADMAP.md#e1)，沿用 [D1 至 D10 产品重构](docs/ROADMAP.md#d1)，保留 [C11 联调基线](docs/ROADMAP.md#c11)，沿用 [C10 核心业务对照](docs/OPERATIONS.md)。保留 C9 质量基线，禁止直接复用 UIM 的业务数据和配置。[B 阶段](docs/ENGINEERING.md) 为回归基线。项目所有者已将开发仓库设为公开，仓库为 makeausername/X-Panel。以 develop 为集成分支，在获得任务授权后推送，按提交核对 GitHub Actions。main 保留稳定基线，合并、打标签、发布镜像、连接服务器及部署均单独授权。不得为启用付费功能改变私有性。历史本地记录仅说明当时状态。
+当前为 [K1–K10 体验与性能](docs/ROADMAP.md#k1)，按 [K 契约](contracts/k-v1.md) 实施。SSP 与 XNode 仅作只读行为参考。保留旧入口、双语、订阅地址和撤销语义。按身份和页面缩小查询，退出清缓存。流量事实只追加，按原始字节、整数倍率和 UTC 边界对账，预留与确认须同序加锁。同步快路径必须覆盖无操作到期、跨节点变更和故障恢复。不得用展示缓存授权。仅隔离数据做压力与故障演练，支付邮件仅接口及替身。本轮获准测试通过后推送 develop，校验同一提交 CI、验证备份还原、面板先于节点更新两台测试机，再复核身份、积压、订阅和账务。保留回退，不修改运营项目。
+
+沿用 [J 运营能力](docs/ROADMAP.md#j1)，沿用 [I 长期订阅](docs/ROADMAP.md#i1)，沿用 [H 订阅简化](docs/ROADMAP.md#h1)，保留 [G1–G12 业务完整性](docs/ROADMAP.md#g1)，保留 [F 多内核与等级](docs/ROADMAP.md#f1)，沿用 [E 订阅和节点兼容](docs/ROADMAP.md#e1)，沿用 [D1 至 D10 产品重构](docs/ROADMAP.md#d1)，保留 [C11 联调基线](docs/ROADMAP.md#c11)，沿用 [C10 核心业务对照](docs/OPERATIONS.md)。保留 C9 质量基线，禁止直接复用 UIM 的业务数据和配置。[B 阶段](docs/ENGINEERING.md) 为回归基线。项目所有者已将开发仓库设为公开，仓库为 makeausername/X-Panel。以 develop 为集成分支，在获得任务授权后推送，按提交核对 GitHub Actions。main 保留稳定基线，合并、打标签、发布镜像、连接服务器及部署均单独授权。不得为启用付费功能改变私有性。历史本地记录仅说明当时状态。
 
 - 先确认本次任务的范围、现有文件和用户未提交的改动。只修改任务所需内容，保留用户的工作。用户要求规划、评审或只写文档时，到该交付物为止。
 - 本文描述目标架构和验收标准，不代表目录、工具、脚本或服务已经存在。不要为了满足目录清单创建空项目。开始实现某项功能时再建立必要的文件。

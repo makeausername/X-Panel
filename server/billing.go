@@ -119,7 +119,7 @@ func (r *request) userCommand() M {
 		require(r.exec("delete from devices where id=$1 and uid=$2", f.ID, u) == 1, 404, "missing")
 	case "credential":
 		r.reauth()
-		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
+		require(r.count("select count(*) from xp_meter where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
 		r.exec("update devices set hardware=null,client_family=null,sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
 		token := random(32)
@@ -245,7 +245,7 @@ func (r *request) addDevice(u int64) int64 {
 	f := r.in
 	valid(len(strings.TrimSpace(f.Name)) > 0 && len(f.Name) <= 80)
 	r.count("select id from accounts where id=$1 for update", u)
-	require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
+	require(r.count("select count(*) from xp_meter where uid=$1 and units<quota*100 and devices>(select count(*) from devices where uid=$1)", u) == 1, 409, "limit")
 	return r.count("insert into devices(uid,label) values($1,$2) returning id", u, strings.TrimSpace(f.Name))
 }
 

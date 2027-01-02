@@ -995,23 +995,23 @@ progress::-webkit-progress-value {
 .usageBars progress::-webkit-progress-value{background:var(--accent)}
 
 /* The connection controls can sit inside a narrow dashboard column. */
-.panel:has(> .connectionChoices) { container-type:inline-size }
-.panel:has(> .connectionChoices) .setupGrid {grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.panel:has(.connectionChoices) { container-type:inline-size }
+.panel:has(.connectionChoices) .setupGrid {grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
 .importActions {display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
 .importActions .btn {flex:1 0 auto;min-height:44px;max-width:100%;padding-inline:12px}
 .importActions .btn svg {flex-shrink:0;width:17px;height:17px}
 .importFeedback:not(:empty) {color:var(--accent);font-size:14px;line-height:1.6;margin-block:10px}
 .importQR {display:grid;grid-template-columns:minmax(120px,208px) minmax(0,1fr);gap:18px;align-items:center}
-.panel:has(> .connectionChoices) .advanced select {width:100%;max-width:100%}
-.panel:has(> .connectionChoices) .advanced label {display:grid;min-width:0;gap:8px}
-.panel:has(> .connectionChoices) .setupHelp {display:block;margin-block:6px;overflow-wrap:anywhere}
+.panel:has(.connectionChoices) .advanced select {width:100%;max-width:100%}
+.panel:has(.connectionChoices) .advanced label {display:grid;min-width:0;gap:8px}
+.panel:has(.connectionChoices) .setupHelp {display:block;margin-block:6px;overflow-wrap:anywhere}
 @container (width < 660px) {
  .importActions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .importActions .btn {white-space:normal;line-height:1.25;padding:9px 6px;font-size:14px}
  .importActions .btn:first-child:nth-last-child(3) {grid-column:1/-1}
 }
 @container (width < 490px) {
- .panel:has(> .connectionChoices) .setupGrid,.importQR {grid-template-columns:minmax(0,1fr)}
+ .panel:has(.connectionChoices) .setupGrid,.importQR {grid-template-columns:minmax(0,1fr)}
  .importQR {justify-items:center;gap:0}
 }
 
@@ -1055,3 +1055,12 @@ progress::-webkit-progress-value {
 .subscriptionTools > .advanced > summary {min-height:44px}
 .subscriptionTools .recordStack {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding-block:8px}
 .subscriptionTools select {max-width:100%}
+
+.clientSetup .connectionChoices {margin:12px 0}
+.clientSetup > .btn {margin-bottom:10px}
+.quickLinks {gap:6px;margin:0;justify-content:flex-start}
+.quickLinks .btn {min-height:36px;padding:4px 8px}
+.testScope {display:block;color:var(--muted);margin-block:4px}
+.termGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.termGrid label {min-width:0}
+.termGrid input {width:100%;min-width:0}

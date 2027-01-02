@@ -71,6 +71,9 @@ try {
     "Upgrade and backfill",
     read("server/migrations/017_operations.sql"),
   );
+  const perf = read("server/migrations/018_performance.sql");
+  await sql(perf);
+  await sql(perf);
   await sql("analyze traffic_hours");
   const [total] = await timed(
     "Reconcile",
@@ -85,6 +88,47 @@ try {
     [size],
   );
   assert.equal(+user.used, 100);
+  const [optimized] = await timed(
+    "K allowance",
+    "select used from xp_meter where uid=$1",
+    [size],
+  );
+  assert.equal(optimized.used, user.used);
+  // Compare an exact UTC boundary, a reset in a partial hour, and a
+  // service ending in that same hour. Include a one-byte fractional rate.
+  await sql("savepoint edges");
+  await sql(
+    "update orders set snapshot=snapshot||'{\"reset_day\":-1}'::jsonb where uid=1",
+  );
+  await sql(
+    "insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,completed,direction,octets) values('fraction','fraction',1,1,1,33,1,now(),now(),now(),'upload',1)",
+  );
+  await sql(
+    "insert into usage_batches(node,batch,uid,mib,happened,rate,source) values(1,'fraction',1,1,now(),33,'transfer')",
+  );
+  for (const [start, end] of [
+    ["-4 hours", "1 hour"],
+    ["-4 hours 11 minutes", "10 hours 13 minutes"],
+    ["0 hours", "1 hour"],
+  ]) {
+    await sql(
+      "update periods set starts=date_trunc('hour',now())+$1::interval,ends=date_trunc('hour',now())+$2::interval where uid=1",
+      [start, end],
+    );
+    const { rows } = await sql(
+      "select a.units=b.units and a.used=b.used and b.uploaded=33 as exact from measured_service a join xp_meter b using(uid) where a.uid=1",
+    );
+    assert.equal(rows[0]?.exact, true);
+  }
+  for (const tz of ["Asia/Shanghai", "Asia/Kathmandu", "America/New_York"]) {
+    await sql("update settings set timezone=$1", [tz]);
+    const diff = await sql(
+      "with old as (select date(happened at time zone $1) as local_day,sum(hundredths) units from measured_usage where uid=1 group by 1), optimized as (select date(happened at time zone $1) as local_day,sum(weighted)*0.00000095367431640625 units from traffic_report where uid=1 group by 1) select local_day from old full join optimized using(local_day) where old.units is distinct from optimized.units",
+      [tz],
+    );
+    assert.equal(diff.rowCount, 0, tz);
+  }
+  await sql("rollback to edges");
   const rollup = read("server/overview.go")
     .split("const rollupSQL = " + String.fromCharCode(96))[1]
     .split(String.fromCharCode(96))[0];
@@ -92,7 +136,7 @@ try {
     await timed(admin ? "Admin trend" : "User trend", rollup, [admin, size]);
   const page = await timed(
     "Second page",
-    "select uid,used from measured_service where uid in (select id from accounts order by id desc limit 200 offset 200)",
+    "select uid,used from xp_meter where uid in (select id from accounts order by id desc limit 200 offset 200)",
   );
   assert.equal(page.length, 200);
   assert.ok(page.every((x) => x.uid <= size - 200 && x.uid > size - 400));

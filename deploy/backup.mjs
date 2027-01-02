@@ -120,7 +120,13 @@ async function snapshot() {
               "select to_regclass('public.traffic_hours') is not null as ready",
             )
           ).rows[0].ready
-          ? 13
+          ? (
+              await c.query(
+                "select to_regclass('public.xp_meter') is not null as ready",
+              )
+            ).rows[0].ready
+            ? 14
+            : 13
           : 12
         : (
               await c.query(
@@ -199,7 +205,7 @@ async function verify() {
           ? v3
           : tables;
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(data.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -235,6 +241,7 @@ async function verify() {
       ...(data.version >= 11 ? ["015_import"] : []),
       ...(data.version >= 12 ? ["016_subscription"] : []),
       ...(data.version >= 13 ? ["017_operations"] : []),
+      ...(data.version >= 14 ? ["018_performance"] : []),
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
@@ -325,6 +332,17 @@ async function verify() {
       );
     if (data.version >= 13) await c.query("truncate traffic_hours");
     await c.query(readFileSync("server/migrations/017_operations.sql", "utf8"));
+    await c.query(
+      readFileSync("server/migrations/018_performance.sql", "utf8"),
+    );
+    if (
+      (
+        await c.query(
+          "select 1 from measured_service m full join xp_meter k using(uid) where m.units is distinct from k.units or m.used is distinct from k.used limit 1",
+        )
+      ).rowCount
+    )
+      throw Error("Usage reconciliation failed");
     await c.query("COMMIT");
     console.log("Restored isolated copy / 已还原到独立数据库", database);
   } finally {

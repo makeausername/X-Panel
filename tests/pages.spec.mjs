@@ -103,7 +103,7 @@ for (const scope of ["user", "admin"]) {
       await expect(page.locator(".studio")).toHaveCount(0);
     }
     if (!admin) {
-      await page.route("**/api/user/state", async (route) => {
+      await page.route("**/api/user/state?view=notice", async (route) => {
         const response = await route.fetch(),
           json = await response.json();
         json.events = [
@@ -127,7 +127,7 @@ for (const scope of ["user", "admin"]) {
       await expect(page.locator(".canvas")).toContainText("100.00");
       await expect(page.locator(".canvas")).toContainText("25.00");
       await expect(page.locator(".canvas")).not.toContainText("10000 CNY");
-      await page.unroute("**/api/user/state");
+      await page.unroute("**/api/user/state?view=notice");
     }
     const size = await page.locator("nav button").count();
     expect(size).toBeGreaterThanOrEqual(admin ? 24 : 12);
@@ -219,12 +219,43 @@ for (const scope of ["user", "admin"]) {
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.locator("[name=name]").fill("双语测试");
       await page.locator("[name=en]").fill("UI test");
+      await expect(page.locator(".termGrid input").first()).toBeDisabled();
+      await page.locator(".termGrid input").nth(1).fill("6900");
+      await page.locator("[name=months]").fill("3");
+      await expect(page.locator("[name=grid]")).toHaveValue("-");
+      await page.locator("[name=months]").fill("1");
+      await expect(page.locator("[name=grid]")).toHaveValue("3=6900");
       await page.locator("footer button").click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.getByText("UI test").first()).toBeVisible();
     } else {
       await page.locator("nav button").first().click();
       const setup = page.locator("#setupStart");
+      const projected = await page.evaluate(async () => {
+        const d = await (
+          await fetch("/api/user/state?view=subscriptions")
+        ).json();
+        return (
+          [
+            "tickets",
+            "ledger",
+            "orders",
+            "accesses",
+            "usage",
+            "sessions",
+            "rollups",
+            "traffic",
+          ].every((k) => !d[k]?.length) &&
+          !d.inviteCode &&
+          !!d.locations?.length
+        );
+      });
+      expect(projected).toBe(true);
+      await setup.locator("[data-import=copy]").waitFor();
+      if (!(await setup.locator(".connectionChoices").isVisible())) {
+        await expect(setup.locator("[data-import=download]")).toBeHidden();
+        await setup.locator(".clientSetup > summary").click();
+      }
       await setup.locator("[data-import=download]").waitFor();
       if (
         (await setup.locator("[data-import=download]").isDisabled()) &&
@@ -239,7 +270,7 @@ for (const scope of ["user", "admin"]) {
       await expect(os).toHaveValue(/^(Windows|Linux|macOS)$/);
       const detected = await os.inputValue();
       for (const [system, client] of [
-        ["iOS", "sing-box"],
+        ["iOS", "shadowrocket"],
         ["Android", "mihomo-live"],
         ["Router", "mihomo-live"],
         [detected, "mihomo-live"],
@@ -331,6 +362,11 @@ for (const scope of ["user", "admin"]) {
       await setup.locator("[data-import=copy]").click();
       await expect(setup.locator("input[readonly]")).toHaveCount(1);
       await page.reload();
+      await setup.locator("[data-import=copy]").waitFor();
+      if (!(await setup.locator(".connectionChoices").isVisible())) {
+        await expect(setup.locator("[data-import=download]")).toBeHidden();
+        await setup.locator(".clientSetup > summary").click();
+      }
       await setup.locator("[data-import=download]").waitFor();
       if (
         (await setup.locator("[data-import=download]").isDisabled()) &&

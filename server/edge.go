@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,11 @@ func (r *request) claim(identity string, stream bool) M {
 	valid(f.Bytes >= 0 && f.Bytes <= 1<<20)
 	var node, rate, capacity int64
 	allowed(r.row("select id,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &rate, &capacity) == nil)
+	var confirmed []string
+	if len(f.Receipts) > 0 {
+		valid(stream && len(f.Receipts) == 1 && f.Bytes > 0)
+		confirmed = r.finishGroup(node)
+	}
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
 	var cycle time.Time
@@ -50,7 +56,7 @@ func (r *request) claim(identity string, stream bool) M {
 	} else {
 		allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
 	}
-	allowed(r.row("select cycle_start,speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, node, f.Device).Scan(&cycle, &speed, &available) == nil)
+	allowed(r.row("select cycle_start,speed,((quota*100-units)*1048576)::bigint from xp_meter s where uid=$1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, node, f.Device).Scan(&cycle, &speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
 	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and claimed>=$2 and completed is null and (expires>now() or batch like 'stream-%')", uid, cycle)
 	room := (available - pending) / rate
@@ -69,8 +75,12 @@ func (r *request) claim(identity string, stream bool) M {
 			return M{"speed": speed}
 		}
 		prefix = "stream-"
-		f.Bytes = min(f.Bytes, room)
-		require(r.count("select count(*) from transfers where uid=$1 and completed is null and (expires>now() or batch like 'stream-%')", uid) < 32, 409, "busyTransfer")
+		// The account lock covers all nodes and earlier, larger legacy grants.
+		// Count unresolved receipts even across quota resets.
+		var outstanding, held int64
+		check(r.row("select count(*),coalesce(sum(octets),0) from transfers where uid=$1 and completed is null and (expires>now() or batch like 'stream-%')", uid).Scan(&outstanding, &held))
+		require(outstanding < 32 && held < 8<<20, 409, "busyTransfer")
+		f.Bytes = min(f.Bytes, room, (8<<20)-held)
 	} else {
 		require(room >= f.Bytes, 409, "limit")
 		require(r.count("select count(*) from transfers where uid=$1 and completed is null and (expires>now() or batch like 'stream-%')", uid) == 0, 409, "busyTransfer")
@@ -97,7 +107,7 @@ func (r *request) claim(identity string, stream bool) M {
 	if shared {
 		delay = r.reserveSpeed(uid, f.Bytes, speed)
 	}
-	return M{"waitMicros": delay, "batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
+	return M{"batchSupport": stream, "batchAck": confirmed, "waitMicros": delay, "batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
 }
 func (r *request) nodeLoad(id int64) int64 {
 	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and claimed>=xp_node_start((select reset_day from nodes where id=$1),now()) and completed is null and (expires>now() or batch like 'stream-%')))::bigint from measured_usage where node=$1 and happened>=xp_node_start((select reset_day from nodes where id=$1),now())", id)
@@ -105,7 +115,35 @@ func (r *request) nodeLoad(id int64) int64 {
 func (r *request) finishTransfer(identity string) M {
 	var id int64
 	allowed(r.row("select id from nodes where digest=$1 and enrolled and not revoked for update", hash(identity)).Scan(&id) == nil)
+	if r.in.Receipts != nil {
+		return M{"batchAck": r.finishGroup(id)}
+	}
 	return r.finishAtNode(id)
+}
+
+var streamID = regexp.MustCompile("^stream-[0-9a-f]{32}$")
+
+// Lock the node first, then every affected account in a deterministic
+// order. A mismatched or missing receipt rolls back the entire request.
+func (r *request) finishGroup(node int64) []string {
+	items := r.in.Receipts
+	valid(len(items) > 0 && len(items) <= 32 && r.in.Batch == "")
+	ack := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, it := range items {
+		valid(streamID.MatchString(it.Batch) && !seen[it.Batch] && it.Bytes >= 0 && it.Bytes <= 1<<20)
+		seen[it.Batch] = true
+		ack = append(ack, it.Batch)
+	}
+	r.exec("select id from accounts where id in (select uid from transfers where node=$1 and batch=any($2::text[])) order by id for update", node, ack)
+	original := r.in
+	defer func() { r.in = original }()
+	for _, it := range items {
+		r.in.Batch = it.Batch
+		r.in.Bytes = it.Bytes
+		r.finishAtNode(node)
+	}
+	return ack
 }
 func (r *request) finishAtNode(id int64) M {
 	b := r.in.Batch
@@ -137,7 +175,7 @@ func (r *request) profile() M {
 	var name, group string
 	var tier int32
 	var ends time.Time
-	allowed(r.row("select n.port,n.name,s.ends,s.group_name,coalesce((s.effective->>'level')::int,0) from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group, &tier) == nil)
+	allowed(r.row("select n.port,n.name,s.ends,s.group_name,coalesce((s.effective->>'level')::int,0) from nodes n join xp_meter s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) join devices d on d.uid=s.uid where d.id=$1 and n.id=$2 and s.uid=$3 and (s.quota*100-s.units)*1048576>=n.rate and (select count(*) from devices candidate where candidate.uid=s.uid and candidate.id<=d.id)<=s.devices and n.enrolled and not n.revoked and not n.maintenance and n.running and n.heartbeat>now()-interval '45 seconds' and (n.retired_at is null or n.retired_at>now())", f.Device, f.Node, u).Scan(&port, &name, &ends, &group, &tier) == nil)
 	r.requireEdge(group, tier)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, f.Node) == 1, 409, "offline")
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", u) == 0)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 	"xpanel.local/shared/agent"
@@ -48,7 +49,7 @@ func (r *request) syncAgent(kind string) M {
 		var id, rev int64
 		var paused bool
 		allowed(r.row("select id,revision,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &paused) == nil)
-		valid(f.Revision >= 0 && f.Revision <= rev)
+		valid(f.Revision >= 0 && f.Revision <= rev && len(f.Stamp) <= 64)
 		valid(f.Connections >= 0 && f.Connections <= 65535 && f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 10000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
 		if r.edge != "" {
 			valid(f.Port == 443 && f.Batch == "")
@@ -77,9 +78,15 @@ func (r *request) syncAgent(kind string) M {
 				r.exec("insert into usage_batches(node,batch,uid,mib,happened,raw_mib,rate) select id,$2,$3,($4::bigint*rate+99)/100,$5,$4,rate from nodes where id=$1", id, f.Batch, f.UID, f.Mib, ts)
 			}
 		}
+		// Read the invalidation stamp before the expensive scan. A change
+		// committed during the scan forces a refresh on the next heartbeat.
+		stamp := r.accessStamp(id, rev, paused)
+		if f.Stamp == stamp && f.Revision == rev && f.Batch == "" && len(f.Unresolved) == 0 && r.count("select count(*) from samples where node=$1", id) == 0 {
+			return M{"unchanged": true, "stamp": stamp, "revision": rev, "maintenance": paused}
+		}
 		raw := r.list(`select s.uid,s.ends,s.quota-floor(s.units/100)::bigint remaining,s.speed,s.devices,c.digest credential,
  (select json_object_agg(k.id,k.profile_digest) filter(where k.profile_digest is not null) from
- (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from measured_service s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, id)
+ (select id,profile_digest from devices where uid=s.uid order by id limit s.devices) k) as "deviceKeys" from xp_meter s join accounts a on s.uid=a.id left join credentials c using(uid) where not $1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and not a.suspended and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>''))) and s.units<s.quota*100 order by s.uid`, paused, id)
 		var users []agent.User
 		check(json.Unmarshal(raw, &users))
 		delta := len(f.Known) > 0
@@ -90,6 +97,13 @@ func (r *request) syncAgent(kind string) M {
 			changed, replace = agent.Differences(users, f.Summary)
 		}
 		native, set := r.nativeSync(id, paused)
+		if !paused && set != "" {
+			xr, box := coreStatus(f.Build, set, f.AppliedSet, f.XraySet, f.BoxSet, false)
+			// Retry failed applies even when eligibility is unchanged.
+			if !xr || !box {
+				stamp = ""
+			}
+		}
 		valid(len(f.Unresolved) <= 128)
 		var resolved []string
 		if len(f.Unresolved) > 0 {
@@ -102,10 +116,23 @@ func (r *request) syncAgent(kind string) M {
 				resolved = append(resolved, m.Batch)
 			}
 		}
-		return M{"resolved": resolved, "native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "replace": replace, "removed": removed,
+		return M{"stamp": stamp, "resolved": resolved, "native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "replace": replace, "removed": removed,
 			"samples": r.list("select id::text batch,uid,mib,happened from samples where node=$1 order by id limit 1", id)}
 	default:
 		valid(false)
 	}
 	return nil
+}
+
+// Do not carry an unchanged result across a service transition or UTC
+// reset minute. Stream grants always re-check current database state.
+func (r *request) accessStamp(id, rev int64, paused bool) string {
+	var epoch string
+	check(r.row(`select concat_ws('/',
+ (select coalesce(sum(generation),0) from sync_versions),
+ (select max(starts) from periods where not revoked and starts<=now()),
+ (select max(ends) from periods where not revoked and ends<=now()),
+ date_trunc('minute',now()))`).Scan(&epoch))
+	f := r.in
+	return hash(fmt.Sprint([]any{id, rev, paused, epoch, f.Build, f.NativeKey, f.NativeSID, f.AppliedSet, f.XraySet, f.BoxSet}))
 }

@@ -18,15 +18,21 @@ type Sample struct {
 	UID, Mib int64
 	Happened string
 }
+type Receipt struct {
+	Batch string
+	Bytes int64
+}
 type Report struct {
-	Summary                                []string `json:",omitempty"`
-	Flow, Source                           string   `json:",omitempty"`
-	Transport                              string   `json:",omitempty"`
-	Unresolved                             []string `json:",omitempty"`
-	XraySet, BoxSet                        string   `json:",omitempty"`
-	Connections                            int      `json:",omitempty"`
-	Bytes                                  int64    `json:",omitempty"`
-	Name                                   string   `json:"name,omitempty"`
+	Stamp                                  string    `json:",omitempty"`
+	Receipts                               []Receipt `json:",omitempty"`
+	Summary                                []string  `json:",omitempty"`
+	Flow, Source                           string    `json:",omitempty"`
+	Transport                              string    `json:",omitempty"`
+	Unresolved                             []string  `json:",omitempty"`
+	XraySet, BoxSet                        string    `json:",omitempty"`
+	Connections                            int       `json:",omitempty"`
+	Bytes                                  int64     `json:",omitempty"`
+	Name                                   string    `json:"name,omitempty"`
 	Known                                  map[int64]string
 	CpuMs, DiskFree                        int64
 	Port, Latency, Memory, Backlog, Device int64
@@ -48,23 +54,27 @@ type User struct {
 type Native struct{ Raw, Vision, Proof string }
 
 type Config struct {
-	Replace     []int    `json:",omitempty"`
-	WaitMicros  int64    `json:",omitempty"`
-	Resolved    []string `json:",omitempty"`
-	Native      []Native `json:",omitempty"`
-	NativeSet   string   `json:",omitempty"`
-	Scope       int64    `json:",omitempty"`
-	Bytes       int64    `json:",omitempty"`
-	Delta       bool
-	Removed     []int64
-	Batch       string
-	Speed       int64
-	Revision    int64
-	Maintenance bool
-	Ack         string
-	Users       []User
-	Samples     []Sample
-	Token       string
+	Stamp        string   `json:",omitempty"`
+	Unchanged    bool     `json:",omitempty"`
+	BatchAck     []string `json:",omitempty"`
+	BatchSupport bool     `json:",omitempty"`
+	Replace      []int    `json:",omitempty"`
+	WaitMicros   int64    `json:",omitempty"`
+	Resolved     []string `json:",omitempty"`
+	Native       []Native `json:",omitempty"`
+	NativeSet    string   `json:",omitempty"`
+	Scope        int64    `json:",omitempty"`
+	Bytes        int64    `json:",omitempty"`
+	Delta        bool
+	Removed      []int64
+	Batch        string
+	Speed        int64
+	Revision     int64
+	Maintenance  bool
+	Ack          string
+	Users        []User
+	Samples      []Sample
+	Token        string
 }
 
 var HTTP = &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
