@@ -61,6 +61,7 @@ func (r *request) claim(identity string, stream bool) M {
 	if transportKey != "" {
 		return M{"token": transportKey}
 	}
+	shared := r.admit(uid, node, f.Device, stream)
 	prefix := "local-"
 	if stream {
 		if f.Bytes == 0 {
@@ -92,7 +93,11 @@ func (r *request) claim(identity string, stream bool) M {
 	if !stream {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'transfer')", uid, node)
 	}
-	return M{"batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
+	var delay int64
+	if shared {
+		delay = r.reserveSpeed(uid, f.Bytes, speed)
+	}
+	return M{"waitMicros": delay, "batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
 }
 func (r *request) nodeLoad(id int64) int64 {
 	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and claimed>=xp_node_start((select reset_day from nodes where id=$1),now()) and completed is null and (expires>now() or batch like 'stream-%')))::bigint from measured_usage where node=$1 and happened>=xp_node_start((select reset_day from nodes where id=$1),now())", id)

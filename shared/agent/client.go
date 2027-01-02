@@ -19,6 +19,8 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
+	Summary                                []string `json:",omitempty"`
+	Flow, Source                           string   `json:",omitempty"`
 	Transport                              string   `json:",omitempty"`
 	Unresolved                             []string `json:",omitempty"`
 	XraySet, BoxSet                        string   `json:",omitempty"`
@@ -46,6 +48,8 @@ type User struct {
 type Native struct{ Raw, Vision, Proof string }
 
 type Config struct {
+	Replace     []int    `json:",omitempty"`
+	WaitMicros  int64    `json:",omitempty"`
 	Resolved    []string `json:",omitempty"`
 	Native      []Native `json:",omitempty"`
 	NativeSet   string   `json:",omitempty"`
@@ -104,6 +108,6 @@ func Post(kind, key string, data Report) (Config, error) {
 	if resp.StatusCode != 200 {
 		return c, errors.New(resp.Status)
 	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&c)
+	err = json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&c)
 	return c, err
 }

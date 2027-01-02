@@ -5,6 +5,26 @@ import (
 	"time"
 )
 
+func TestLargePartitionSwitch(t *testing.T) {
+	now := time.Now()
+	old := make([]User, 100000)
+	for i := range old {
+		old[i] = User{UID: int64(i + 1), Remaining: 1, Ends: now}
+	}
+	current := append([]User(nil), old[1:]...)
+	current[1].Remaining = 2
+	diff, replaced := Differences(current, Summary(old))
+	if len(diff) > 800 || len(replaced) != 2 {
+		t.Fatal(len(diff), replaced)
+	}
+	next, e := Apply(old, Config{Delta: true, Users: diff, Replace: replaced})
+	if e != nil || len(next) != len(current) || next[0].UID != 2 || next[1].Remaining != 2 {
+		t.Fatal("bad delta")
+	}
+	if _, e = Apply(next, Config{Delta: true, Replace: []int{256}}); e == nil {
+		t.Fatal("invalid partition")
+	}
+}
 func TestReconcile(t *testing.T) {
 	u := User{UID: 1, Remaining: 2, Ends: time.Now().Add(time.Hour)}
 	v := u

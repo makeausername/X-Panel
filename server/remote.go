@@ -96,6 +96,16 @@ func (r *request) remoteSubscription() {
 	secret := r.downloadKey(uid, id, nonce)
 	allowed(hash(secret) == digest && hmac.Equal([]byte(r.subscriptionToken(secret)), []byte(c.Param("token"))))
 	data := r.readFeed(secret)
+	// Bind only on successful remote downloads, never on previews or invalid requests.
+	hw := strings.TrimSpace(c.GetHeader("X-HWID"))
+	require(len(hw) <= 256, 400, "invalid")
+	fingerprint := ""
+	if len(hw) >= 8 {
+		fingerprint = hash(fmt.Sprintf("hardware/%d/%s/%s", id, hw, r.setup))
+	}
+	require(r.exec(`update devices d set client_family=$1,hardware=case when coalesce((s.effective->>'bind_hwid')::bool,false) then $2 else null end
+ from active_service s where s.uid=d.uid and d.id=$3 and d.sub_digest=$4
+ and (not coalesce((s.effective->>'bind_hwid')::bool,false) or ($2<>'' and (d.hardware is null or d.hardware=$2)))`, clientKind("auto", c.Request.UserAgent()), fingerprint, id, hash(c.Param("token"))) == 1, 403, "forbidden")
 	data["nodes"] = opt.filter(data["nodes"].([]M))
 	r.exportClient(data, opt, secret)
 }
@@ -105,7 +115,7 @@ func (r *request) resetSubscription() {
 	uid := r.me.ID
 	r.count("select id from accounts where id=$1 for update", uid)
 	r.exec(`update devices set profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null,
- sub_digest=null,import_session=null,verified_until=null,import_digest=null,import_feed=null,import_until=null,
+ hardware=null,client_family=null,sub_digest=null,import_session=null,verified_until=null,import_digest=null,import_feed=null,import_until=null,
  sub_window=null,sub_hits=0,sub_last=null,sub_limited=null where uid=$1`, uid)
 	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), uid)
 }

@@ -12,7 +12,7 @@ async function until(test, label) {
   }
   assert.fail(label);
 }
-export async function secondary(admin, user, pw, device, cfg) {
+export async function secondary(admin, user, pw, device, cfg, checkLeases) {
   const name = "QA-" + randomUUID();
   const token = (await admin("cloneNode", { name, id: 1, ...pw })).secret;
   const state = async () => (await admin()).nodes.find((x) => x.name === name);
@@ -66,6 +66,10 @@ export async function secondary(admin, user, pw, device, cfg) {
     );
     assert.equal((await sync("enroll", token)).status, 403);
     const key = readFileSync(resolve(data, "identity"), "utf8");
+    if (checkLeases) {
+      await checkLeases((kind, data) => sync(kind, key, data));
+      return;
+    }
     const used = (await user()).services[0].used;
     const res = await fetch("http://127.0.0.1:4287/content", {
       method: "POST",

@@ -28,7 +28,7 @@ func (r *request) userCommand() M {
 		r.exec("update accounts set invite_code=$1,invite_since=now(),legacy_invite=false where id=$2", "i"+random(16), u)
 	case "revokeDevice":
 		r.reauth()
-		require(r.exec("update devices set sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
+		require(r.exec("update devices set hardware=null,client_family=null,sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where id=$1 and uid=$2", f.Device, u) == 1, 404, "missing")
 	case "resetSubscription":
 		r.resetSubscription()
 	case "prepareImport", "prepareSubscription":
@@ -48,6 +48,7 @@ func (r *request) userCommand() M {
 	case "quote":
 		p, err := r.q.ActivePlan(r.ctx, f.ID)
 		check(err)
+		p = r.selectTerm(p)
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		kind, amount, credit, _, _ := r.quote(p)
 		if p.Trial {
@@ -58,10 +59,11 @@ func (r *request) userCommand() M {
 		r.count("select id from accounts where id=$1 for update", u)
 		valid(len(f.Key) >= 12 && len(f.Key) <= 80)
 		var id, prior, revision int64
-		var priorCoupon string
-		err := r.row("select id,plan,coalesce(coupon,''),(snapshot->>'revision')::int from orders where request_key=$1 and uid=$2", f.Key, u).Scan(&prior, &id, &priorCoupon, &revision)
+		var priorCoupon, priorPurpose string
+		var priorMonths int64
+		err := r.row("select id,plan,coalesce(coupon,''),(snapshot->>'revision')::int,coalesce(snapshot->>'purpose',''),coalesce((snapshot->>'request_months')::int,0) from orders where request_key=$1 and uid=$2", f.Key, u).Scan(&prior, &id, &priorCoupon, &revision, &priorPurpose, &priorMonths)
 		if err == nil {
-			require(id == f.ID && f.Revision == revision && priorCoupon == strings.ToUpper(strings.TrimSpace(f.Coupon)), 409, "conflict")
+			require(priorMonths == f.Months && priorPurpose == f.Purpose && id == f.ID && f.Revision == revision && priorCoupon == strings.ToUpper(strings.TrimSpace(f.Coupon)), 409, "conflict")
 			return M{"id": prior}
 		}
 		if err != sql.ErrNoRows {
@@ -69,6 +71,7 @@ func (r *request) userCommand() M {
 		}
 		p, err := r.q.ActivePlan(r.ctx, f.ID)
 		check(err)
+		p = r.selectTerm(p)
 		r.reserve(p)
 		require(int64(p.Revision) == f.Revision, 409, "changed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
@@ -95,7 +98,7 @@ func (r *request) userCommand() M {
 			amount = discount(amount, pct)
 		}
 		id = r.count(`insert into orders(uid,request_key,plan,snapshot,amount,currency,coupon,kind,parent,cycle)
- select $1,$2,id,to_jsonb(p)||(select jsonb_build_object('before_coupon',$10::bigint,'upgrade_credit',$11::bigint,'level',$9::int,'reward_pct',reward,'first_only',first_only,'reward_days',reward_days,'renewal_of',(select oid from active_service where uid=$1)) from settings),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle, level, base, credit)
+ select $1,$2,id,to_jsonb(p)||(select jsonb_build_object('months',$12::int,'price',$13::bigint,'purpose',$14::text,'request_months',$15::int,'before_coupon',$10::bigint,'upgrade_credit',$11::bigint,'level',$9::int,'reward_pct',reward,'first_only',first_only,'reward_days',reward_days,'renewal_of',(select oid from active_service where uid=$1)) from settings),$3,currency,nullif($4,''),$6,$7,$8 from plans p where id=$5 returning id`, u, f.Key, amount, coupon, f.ID, kind, parent, cycle, level, base, credit, p.Months, p.Price, f.Purpose, f.Months)
 		return M{"id": id}
 	case "cancel":
 		require(r.exec("update orders set status='closed' where uid=$1 and id=$2 and status='pending'", u, f.ID) == 1, 409, "conflict")
@@ -118,7 +121,7 @@ func (r *request) userCommand() M {
 		r.reauth()
 		require(r.count("select count(*) from measured_service where uid=$1 and units<quota*100", u) == 1, 409, "limit")
 		r.count("select id from accounts where id=$1 for update", u)
-		r.exec("update devices set sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
+		r.exec("update devices set hardware=null,client_family=null,sub_digest=null,profile_digest=null,feed_digest=null,stream_digest=null,feed_nonce=null,issued=null where uid=$1", u)
 		token := random(32)
 		r.exec("insert into credentials(uid,digest) values($1,$2) on conflict(uid) do update set digest=excluded.digest,changed=now()", u, hash(token))
 		return M{"secret": token}
@@ -147,7 +150,7 @@ func (r *request) settle(retry bool) M {
 	check(r.row(`select uid,amount,part_paid,status,currency,created,(snapshot->>'months')::int,plan,kind,snapshot->>'group_name',coalesce((snapshot->>'level')::int,0) from orders where id=$1 for update`, f.ID).Scan(&uid, &amount, &part, &status, &currency, &created, &months, &plan, &kind, &targetGroup, &level))
 	allowed(retry || uid == r.me.ID)
 	// Follow the node -> account lock order used by transfer claims.
-	if !retry && status == "pending" && r.action == "balance" && time.Since(created) < 30*time.Minute {
+	if !retry && status == "pending" && r.action == "balance" && time.Since(created) < orderWindow(kind) {
 		r.requireEdge(targetGroup, level)
 	}
 	r.count("select id from accounts where id=$1 for update", uid)
@@ -155,7 +158,7 @@ func (r *request) settle(retry bool) M {
 		if status == "paid" || status == "processing" || status == "refunded" {
 			return M{"status": status}
 		}
-		require(status == "pending" && time.Since(created) < 30*time.Minute, 409, "closed")
+		require(status == "pending" && time.Since(created) < orderWindow(kind), 409, "closed")
 		require(r.count("select count(*) from settings where payments") == 1, 409, "channel")
 		r.validateTarget(f.ID, uid, plan, kind)
 		if r.action == "balance" {
@@ -174,7 +177,7 @@ func (r *request) settle(retry bool) M {
 		require(status == "processing", 409, "conflict")
 	}
 	r.validateTarget(f.ID, uid, plan, kind)
-	if kind == "subscription" {
+	if kind == "subscription" || kind == "scheduled" {
 		var start time.Time
 		var anchor int
 		err := r.row("select ends,case when exists(select 1 from referral_days d where d.applied=periods.oid and not d.revoked) then extract(day from ends)::int else anchor_day end from periods where uid=$1 and not revoked and ends>now() order by ends desc limit 1", uid).Scan(&start, &anchor)
@@ -185,7 +188,9 @@ func (r *request) settle(retry bool) M {
 			check(err)
 		}
 		end := nextMonth(start.UTC(), int(months), anchor)
-		if amount > 0 {
+		if r.count("select count(*) from orders where id=$1 and snapshot->>'product'='lifetime'", f.ID) > 0 {
+			end = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+		} else if amount > 0 {
 			end = r.applyDays(uid, f.ID, end)
 		}
 		r.exec("insert into periods(oid,uid,starts,ends,anchor_day) values($1,$2,$3,$4,$5)", f.ID, uid, start, end, anchor)
@@ -209,6 +214,7 @@ func (r *request) refund() {
 	r.count("select id from accounts where id=$1 for update", uid)
 	require(r.count("select count(*) from periods p join periods x on x.uid=p.uid and x.starts>=p.ends and not x.revoked where p.oid=$1", f.ID) == 0, 409, "later")
 	require(r.count("select count(*) from orders where parent=$1 and status='paid'", f.ID) == 0, 409, "later")
+	require(r.count("select count(*) from orders o join orders x on x.parent=o.parent and x.paid_at>=o.paid_at and x.id<>o.id where o.id=$1 and o.kind in ('reset','upgrade') and x.status='paid'", f.ID) == 0, 409, "later")
 	r.exec("update referral_days set applied=null where applied=$1", f.ID)
 	r.exec("update referral_days set revoked=true where source=$1 and applied is null", f.ID)
 	require(r.count("select count(*) from referral_days where source=$1 and not revoked", f.ID) == 0, 409, "review")
@@ -252,7 +258,7 @@ func (r *request) deposit() M {
 	var plan, left int64
 	var currency, kind string
 	var pending bool
-	allowed(r.row("select plan,kind,currency,amount-part_paid,status='pending' and created>now()-interval '30 minutes' from orders where uid=$1 and id=$2 for update", u, f.ID).Scan(&plan, &kind, &currency, &left, &pending) == nil)
+	allowed(r.row("select plan,kind,currency,amount-part_paid,status='pending' and created>now()-case when kind='upgrade' then interval '15 minutes' else interval '30 minutes' end from orders where uid=$1 and id=$2 for update", u, f.ID).Scan(&plan, &kind, &currency, &left, &pending) == nil)
 	if r.exec("insert into wallet_ops(uid,reference,amount,currency,kind) values($1,$2,$3,$4,'deposit') on conflict do nothing", u, ref, f.Amount, currency) == 0 {
 		require(r.count("select count(*) from wallet_ops where reference=$1 and uid=$2 and amount=$3 and currency=$4 and kind='deposit'", ref, u, f.Amount, currency) == 1, 409, "conflict")
 		return M{"id": f.ID}

@@ -17,6 +17,12 @@ export interface Account {
   created: string;
 }
 export interface Plan {
+  grid?: string;
+  product?: string;
+  ip_cap?: number;
+  connection_cap?: number;
+  bind_hwid?: boolean;
+  shared_speed?: boolean;
   reset_day?: number;
   upgrade_credit?: number;
   before_coupon?: number;
@@ -196,6 +202,12 @@ export interface State {
     decision: string;
     updated: string;
   }[];
+  activity?: {
+    streams: number;
+    accounts: number;
+    profiles: number;
+    sources: number;
+  }[];
   rollups?: {
     dimension: string;
     bucket: string;
@@ -251,6 +263,8 @@ export interface State {
   }[];
   online?: { node: number; uid: number; device: number; seen: string }[];
   locations?: {
+    latency?: number;
+    probe_source?: string;
     stream?: boolean;
     multi?: boolean;
     native_enabled?: boolean;
@@ -274,6 +288,8 @@ export interface State {
   assets: Asset[];
   agents?: { id: number; email: string }[];
   policySettings?: {
+    gateway: string;
+    mailer: string;
     threshold: number;
     bonus: number;
     reward: number;
@@ -400,6 +416,8 @@ export interface State {
     linked: boolean;
     reusable?: boolean;
     sub_primary?: boolean;
+    bound?: boolean;
+    client_family?: string;
     sub_last?: string;
     sub_limited?: string;
     subscribed?: boolean;

@@ -46,8 +46,13 @@ func syncOnce(path, key string) error {
 	runtime.ReadMemStats(&mem)
 	port, _ := strconv.Atoi(os.Getenv("XP_PORT"))
 	var known map[int64]string
+	var summary []string
 	if s.Poll%20 != 0 {
-		known = agent.Inventory(s.Users)
+		if len(s.Users) > 1000 {
+			summary = agent.Summary(s.Users)
+		} else {
+			known = agent.Inventory(s.Users)
+		}
 	}
 	cpu, free := resources(filepath.Dir(path))
 	build := "0.9.0"
@@ -60,7 +65,7 @@ func syncOnce(path, key string) error {
 		port = 443
 	}
 	pending := inflight(filepath.Dir(path))
-	cfg, err := agent.Post("node", key, agent.Report{Unresolved: pending, Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, XraySet: xr, BoxSet: box, Connections: len(slots), Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	cfg, err := agent.Post("node", key, agent.Report{Unresolved: pending, Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, XraySet: xr, BoxSet: box, Connections: len(slots), Known: known, Summary: summary, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}

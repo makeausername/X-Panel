@@ -70,7 +70,11 @@ func (r *request) profileHeaders(units, upload, quota int64, paid time.Time, bra
 	// Split only after summing fixed-point weights. Charge fractional carry
 	// once, including historical samples that predate direction tracking.
 	up := upload / 100
-	r.c.Header("Subscription-Userinfo", fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", up, units/100-up, quota*1048576, paid.Unix()))
+	info := fmt.Sprintf("upload=%d; download=%d; total=%d", up, units/100-up, quota*1048576)
+	if paid.Year() < 9999 {
+		info += fmt.Sprintf("; expire=%d", paid.Unix())
+	}
+	r.c.Header("Subscription-Userinfo", info)
 	r.c.Header("Profile-Update-Interval", strconv.Itoa(hours))
 	r.c.Header("Profile-Web-Page-Url", r.portalOrigin()+"/dashboard#subscriptions")
 	r.c.Header("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(brand)))

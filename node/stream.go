@@ -104,10 +104,12 @@ func serveStream(w http.ResponseWriter, r *http.Request, dir, key string, s *sna
 		if !ok {
 			return
 		}
-		if _, err = agent.Post("stream", key, agent.Report{Token: token}); err != nil {
+		lease, release, err := beginStream(r.Context(), key, token, streamSource(r))
+		if err != nil {
 			return
 		}
-		ctx, cancel := context.WithCancel(r.Context())
+		defer release()
+		ctx, cancel := context.WithCancel(lease)
 		defer cancel()
 		upstream, err := dialService(ctx, addr)
 		if err != nil {
@@ -266,7 +268,7 @@ func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, dir
 		if n == 0 || ctx.Err() != nil || streamBacklog(dir) >= 100 {
 			return
 		}
-		c, e := agent.Post("stream", key, agent.Report{Token: token, Bytes: int64(n), Direction: direction})
+		c, e := streamPost(ctx, key, agent.Report{Token: token, Bytes: int64(n), Direction: direction})
 		if e != nil || c.Bytes <= 0 || c.Bytes > int64(n) || !validStreamBatch(c.Batch) {
 			return
 		}
@@ -279,7 +281,7 @@ func transferStream(ctx context.Context, dst, src net.Conn, dir, key, token, dir
 		}
 		sent := 0
 		var writeErr error
-		if pace(ctx, c.Scope, c.Bytes, c.Speed) {
+		if waitGrant(ctx, c) {
 			_ = dst.SetWriteDeadline(time.Now().Add(8 * time.Second))
 			sent, writeErr = dst.Write(buf[:c.Bytes])
 		}

@@ -56,6 +56,10 @@ go test -tags=nomsgpack -count=1 ./node -run TestCompanionConfig
 start --test verify
 node tests/business.mjs
 stop
+start --test verify
+node tests/trading.mjs
+node tests/scale.mjs
+stop
 unset XP_XRAY XP_BOX
 start --fresh first-run-ci
 node tests/onboarding.mjs

@@ -230,7 +230,7 @@ func (r *request) editSite() M {
 func (r *request) siteData(d design, studio bool) M {
 	out := M{"integration": r.edge != "", "design": d, "base": r.list("select name,case when $1 then notice else '' end as notice,case when $1 then notice_en else '' end as notice_en,policy,policy_en,registration,payments,branding->>'icon' as icon from settings", studio || !slices.Contains(d.Hidden, "notice"))}
 	if studio || !slices.Contains(d.Hidden, "plans") {
-		out["plans"] = r.list(`select p.id,p.name,p.en,p.currency,p.price,p.months,p.quota,p.speed,p.devices,p.revision,p.category,p.category_en,p.trial,p.per_user,
+		out["plans"] = r.list(`select p.id,p.name,p.en,p.currency,p.price,p.months,p.reset_day,p.product,p.grid,p.quota,p.speed,p.devices,p.revision,p.category,p.category_en,p.trial,p.per_user,
  (p.stock>0 and p.stock<=(select count(*) from orders o where o.plan=p.id and o.status in ('pending','paid','processing'))) sold
  from plans p where p.active and p.segment='' and not p.addon order by p.rank,p.price,p.id limit 200`)
 	}

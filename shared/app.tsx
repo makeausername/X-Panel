@@ -412,6 +412,10 @@ export function mount(
               hint:
                 bilingual(item.name, item.en) +
                 " · " +
+                (item.product === "lifetime"
+                  ? t("lifetime")
+                  : item.months + " " + t("month")) +
+                " · " +
                 (item.trial ? t("trial") : money(item.price, item.currency)) +
                 "\n" +
                 t("quote"),

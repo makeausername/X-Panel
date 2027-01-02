@@ -13,7 +13,9 @@ https://{$XP_EDGE_HOST} {
   header Upgrade websocket
  }
  handle @stream {
-  reverse_proxy node:4281
+  reverse_proxy node:4281 {
+   header_up X-XP-Source {remote_host}
+  }
  }
  @content {
   path /content

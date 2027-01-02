@@ -216,13 +216,37 @@ export function Store({ model: m, en, path, preview }: Props) {
                         }).format(p.price / 100)}
                     <small>
                       {" "}
-                      / {p.months} {p.months === 1 ? t.oneMonth : t.month}
+                      /{" "}
+                      {p.product === "lifetime"
+                        ? t.lifetime
+                        : p.months +
+                          " " +
+                          (p.months === 1 ? t.oneMonth : t.month)}
                     </small>
                   </div>
                   <dl>
+                    {p.grid &&
+                      p.grid !== "-" &&
+                      !p.trial &&
+                      p.grid.split(",").map((pair) => {
+                        const [period, cost] = pair.split("=").map(Number);
+                        return (
+                          <div key={period} className="row">
+                            <dt>
+                              {period} {period === 1 ? t.oneMonth : t.month}
+                            </dt>
+                            <dd>
+                              {new Intl.NumberFormat(lang, {
+                                style: "currency",
+                                currency: p.currency,
+                              }).format(cost / 100)}
+                            </dd>
+                          </div>
+                        );
+                      })}
                     {[
                       [
-                        t.monthly,
+                        p.reset_day === -1 ? t.wholeTerm : t.monthly,
                         p.quota >= 1024
                           ? +(p.quota / 1024).toFixed(2) + " GiB"
                           : p.quota + " MiB",

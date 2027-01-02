@@ -472,7 +472,7 @@ def install(home, cfg):
     create_roles(home, cfg)
     if not (home / "initialized").exists():
         write_new(home / "initialized", "db\n", 0)
-    dc("run", "--rm", "--no-deps", "migrate")
+    dc("run", "--rm", "--no-deps", "migrate", timeout=660)
     dc("run", "--rm", "--no-deps", "panel", "server", "--preflight")
     dc("up", "-d", "--no-build", "panel", "gateway", *(["external-probe"] if cfg["ip"] and edge_config(home, cfg) else []))
     for _ in range(60):

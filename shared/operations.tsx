@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Button,
+  call,
   Panel,
   Badge,
   Table,
@@ -158,6 +159,16 @@ export function Incidents({ s, ask }: PageProps) {
   );
 }
 export function Records({ s }: PageProps) {
+  const [audit, setAudit] = useState("");
+  const verify = async (happened: string) => {
+    setAudit("");
+    try {
+      const result = await call("auditTraffic", { happened });
+      setAudit(happened + " UTC · " + t("trafficDiff") + " " + result.count);
+    } catch (e) {
+      setAudit((e as Error).message);
+    }
+  };
   const [dimension, group] = useState("hourUTC");
   const summary = (s.rollups ?? []).filter((x) => x.dimension === dimension);
   const [days, setDays] = useState(7);
@@ -206,6 +217,25 @@ export function Records({ s }: PageProps) {
           </Button>
         }
       >
+        {admin &&
+          ["owner", "tech", "finance", "audit"].includes(s.me![0].role) && (
+            <>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  verify(
+                    new Date(s.time)
+                      .toISOString()
+                      .slice(0, 13)
+                      .replace("T", " ") + ":00",
+                  )
+                }
+              >
+                {t("reconcileHour")}
+              </Button>
+              <p role="status">{audit}</p>
+            </>
+          )}
         <select
           aria-label={t("historyGroups")}
           value={dimension}

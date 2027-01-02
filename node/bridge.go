@@ -57,9 +57,11 @@ func (c *companion) bridge(conn net.Conn) {
 	if err != nil {
 		return
 	}
-	if _, err = agent.Post("stream", c.key, agent.Report{Token: token}); err != nil {
+	lease, release, err := beginStream(context.Background(), c.key, token, "")
+	if err != nil {
 		return
 	}
+	defer release()
 	if _, err = conn.Write([]byte{1, 0}); err != nil {
 		return
 	}
@@ -68,7 +70,7 @@ func (c *companion) bridge(conn net.Conn) {
 		return
 	}
 	if cmd[1] == 3 {
-		c.associate(conn, token)
+		c.associate(lease, conn, token)
 		return
 	}
 	if cmd[1] != 1 {
@@ -82,7 +84,7 @@ func (c *companion) bridge(conn net.Conn) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(lease)
 	defer cancel()
 	peer, err := dialService(ctx, addr)
 	if err != nil {
@@ -109,7 +111,7 @@ func (c *companion) bridge(conn net.Conn) {
 
 // UDP associations have a private socket, one loopback peer and one fixed test
 // responder. The requested address is never used as an arbitrary dial target.
-func (c *companion) associate(ctrl net.Conn, token string) {
+func (c *companion) associate(lease context.Context, ctrl net.Conn, token string) {
 	var typ [1]byte
 	if _, err := io.ReadFull(ctrl, typ[:]); err != nil {
 		return
@@ -142,7 +144,7 @@ func (c *companion) associate(ctrl net.Conn, token string) {
 		return
 	}
 	_ = ctrl.SetDeadline(time.Now().Add(2 * time.Minute))
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(lease)
 	defer cancel()
 	go func() { var b [1]byte; _, _ = ctrl.Read(b[:]); cancel(); _ = relay.Close() }()
 	var client *net.UDPAddr
@@ -202,7 +204,7 @@ func (c *companion) packet(ctx context.Context, token, dir string, n int, send f
 	if ctx.Err() != nil || streamBacklog(c.dir) >= 100 {
 		return false
 	}
-	grant, err := agent.Post("stream", c.key, agent.Report{Transport: "udp", Token: token, Direction: dir, Bytes: int64(n)})
+	grant, err := streamPost(ctx, c.key, agent.Report{Transport: "udp", Token: token, Direction: dir, Bytes: int64(n)})
 	if err != nil || !validStreamBatch(grant.Batch) {
 		return false
 	}
@@ -210,7 +212,7 @@ func (c *companion) packet(ctx context.Context, token, dir string, n int, send f
 		return false
 	}
 	sent := 0
-	if grant.Bytes == int64(n) && pace(ctx, grant.Scope, grant.Bytes, grant.Speed) && ctx.Err() == nil {
+	if grant.Bytes == int64(n) && waitGrant(ctx, grant) && ctx.Err() == nil {
 		sent, err = send()
 	}
 	return recordDelivery(c.dir, c.key, grant.Batch, sent) && err == nil && sent == n

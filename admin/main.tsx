@@ -100,13 +100,32 @@ function Admin(props: PageProps) {
     ask({
       title: p ? "edit" : "create",
       action: "plan",
-      data: { id: p?.id ?? 0, revision: p?.revision ?? 0 },
+      data: {
+        id: p?.id ?? 0,
+        revision: p?.revision ?? 0,
+        ...(p ? { product: p.product ?? "standard" } : {}),
+      },
       fields: [
         ["name", "cn", p?.name],
         ["en", "en", p?.en],
         ["price", "cents", p?.price ?? 2500, "number"],
         ["currency", "currency", p?.currency ?? "CNY", ["CNY", "USD"]],
         ["months", "monthOptions", p?.months ?? 1, "number"],
+        ...(!p
+          ? [
+              [
+                "product",
+                "productType",
+                "standard",
+                ["standard", "lifetime", "quotaReset"],
+              ] as Field,
+            ]
+          : []),
+        ["grid", "termPrices", p?.grid ?? "-"],
+        ["ipCap", "sourceLimit", p?.ip_cap ?? 0, "number"],
+        ["connectionCap", "streamLimit", p?.connection_cap ?? 0, "number"],
+        ["bindHWID", "hardwareLock", p?.bind_hwid ?? false, "checkbox"],
+        ["sharedSpeed", "sharedSpeed", p?.shared_speed ?? false, "checkbox"],
         ["resetDay", "planCalendar", p?.reset_day ?? 0, "number"],
         ["quota", "quota", p?.quota ?? 102400, "number"],
         ["devices", "devicesN", p?.devices ?? 3, "number"],
@@ -318,7 +337,13 @@ function Admin(props: PageProps) {
                 <small>{p.en}</small>
               </>,
               money(p.price, p.currency),
-              p.addon ? t("pack") : p.months,
+              p.product === "lifetime"
+                ? t("lifetime")
+                : p.product === "reset"
+                  ? t("quotaReset")
+                  : p.addon
+                    ? t("pack")
+                    : p.months,
               dataSize(p.quota),
               p.devices,
               p.group_name + " · L" + (p.level ?? 0),

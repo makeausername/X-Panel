@@ -5,26 +5,32 @@
 package store
 
 type Plan struct {
-	ID         int64
-	Name       string
-	En         string
-	Price      int64
-	Currency   string
-	Months     int32
-	Quota      int64
-	Devices    int32
-	Speed      int32
-	GroupName  string
-	Active     bool
-	Revision   int32
-	Addon      bool
-	Category   string
-	CategoryEn string
-	Rank       int32
-	Segment    string
-	Stock      int32
-	PerUser    int32
-	Trial      bool
-	Level      int32
-	ResetDay   int32
+	ID            int64
+	Name          string
+	En            string
+	Price         int64
+	Currency      string
+	Months        int32
+	Quota         int64
+	Devices       int32
+	Speed         int32
+	GroupName     string
+	Active        bool
+	Revision      int32
+	Addon         bool
+	Category      string
+	CategoryEn    string
+	Rank          int32
+	Segment       string
+	Stock         int32
+	PerUser       int32
+	Trial         bool
+	Level         int32
+	ResetDay      int32
+	Grid          string
+	Product       string
+	IpCap         int32
+	ConnectionCap int32
+	BindHwid      bool
+	SharedSpeed   bool
 }

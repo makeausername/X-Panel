@@ -13,6 +13,8 @@
   "paused": "Orders paused",
   "empty": "There are no public plans yet. Sign in to see any offers available to your account.",
   "clientEmpty": "No release for this platform yet. Check the help center or contact support.",
+  "lifetime": "No expiry",
+  "wholeTerm": "Total allowance",
   "monthly": "Data per month",
   "speed": "Speed",
   "devices": "Devices",

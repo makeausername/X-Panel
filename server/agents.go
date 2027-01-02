@@ -12,6 +12,10 @@ func (r *request) syncAgent(kind string) M {
 	allowed(ok && len(token) >= 32)
 	f := r.in
 	switch kind {
+	case "release":
+		valid(len(f.Flow) == 32)
+		r.exec("delete from stream_slots where flow=$1 and node=(select id from nodes where digest=$2 and not revoked)", f.Flow, hash(token))
+		return M{}
 	case "claim", "stream":
 		return r.claim(token, kind == "stream")
 	case "complete":
@@ -45,7 +49,7 @@ func (r *request) syncAgent(kind string) M {
 		var paused bool
 		allowed(r.row("select id,revision,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
-		valid(f.Connections >= 0 && f.Connections <= 65535 && f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
+		valid(f.Connections >= 0 && f.Connections <= 65535 && f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 10000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
 		if r.edge != "" {
 			valid(f.Port == 443 && f.Batch == "")
 			allowed(r.count("select count(*) from nodes where id=$1 and name=$2", id, r.reportHost()) == 1)
@@ -80,6 +84,11 @@ func (r *request) syncAgent(kind string) M {
 		check(json.Unmarshal(raw, &users))
 		delta := len(f.Known) > 0
 		changed, removed := agent.Changes(users, f.Known)
+		var replace []int
+		if len(f.Summary) == agent.Partitions && !delta {
+			delta = true
+			changed, replace = agent.Differences(users, f.Summary)
+		}
 		native, set := r.nativeSync(id, paused)
 		valid(len(f.Unresolved) <= 128)
 		var resolved []string
@@ -93,7 +102,7 @@ func (r *request) syncAgent(kind string) M {
 				resolved = append(resolved, m.Batch)
 			}
 		}
-		return M{"resolved": resolved, "native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "removed": removed,
+		return M{"resolved": resolved, "native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "replace": replace, "removed": removed,
 			"samples": r.list("select id::text batch,uid,mib,happened from samples where node=$1 order by id limit 1", id)}
 	default:
 		valid(false)

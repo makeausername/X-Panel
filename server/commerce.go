@@ -42,7 +42,7 @@ func (r *request) checkout() M {
 	allowed(r.row("select amount-part_paid,currency,status from orders where id=$1 and uid=$2 for update", f.ID, r.me.ID).Scan(&amount, &currency, &status) == nil)
 	ref := "sandbox-" + strconv.FormatInt(f.ID, 10)
 	if r.action == "intent" {
-		require(status == "pending", 409, "closed")
+		require(status == "pending" && r.count("select count(*) from orders where id=$1 and created>now()-case when kind='upgrade' then interval '15 minutes' else interval '30 minutes' end", f.ID) == 1, 409, "closed")
 		return M{"id": f.ID, "reference": ref, "amount": amount, "currency": currency, "signature": r.receiptSignature(f.ID, r.me.ID, amount, currency, ref)}
 	}
 	if r.action == "confirm" {
@@ -109,7 +109,7 @@ func (r *request) tradeAdmin() M {
 	case "catalog":
 		allowed(r.can("ops"))
 		valid(len(f.Category) <= 80 && len(f.CategoryEn) <= 80 && (f.Segment == "" || safeCode.MatchString(f.Segment)) && f.Stock >= 0 && f.Stock <= 1000000 && f.PerUser >= 0 && f.PerUser <= 10000 && f.Rank >= 0 && f.Rank <= 10000)
-		require(r.exec("update plans set category=$1,category_en=$2,stock=$3,per_user=$4,rank=$5,segment=$6,trial=$7,revision=revision+1 where id=$8 and revision=$9 and not(addon and $7)", f.Category, f.CategoryEn, f.Stock, f.PerUser, f.Rank, f.Segment, f.Trial, f.ID, f.Revision) == 1, 409, "changed")
+		require(r.exec("update plans set category=$1,category_en=$2,stock=$3,per_user=$4,rank=$5,segment=$6,trial=$7,revision=revision+1 where id=$8 and revision=$9 and not((addon or product<>'standard' or grid<>'-') and $7)", f.Category, f.CategoryEn, f.Stock, f.PerUser, f.Rank, f.Segment, f.Trial, f.ID, f.Revision) == 1, 409, "changed")
 	case "batch":
 		allowed(r.can("ops"))
 		r.reauth()

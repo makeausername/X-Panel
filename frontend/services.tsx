@@ -188,6 +188,32 @@ export function Subscriptions(props: PageProps) {
     [busy, pending] = useState(false);
   const devices = s.devices ?? [],
     [selection, choose] = useState(0);
+  const [match, filter] = useState(""),
+    [region, setRegion] = useState(""),
+    [availableOnly, setAvailableOnly] = useState(false),
+    [only, setOnly] = useState(false);
+  const favoriteKey = "xp-stars-" + s.me?.[0]?.id;
+  const [stars, setStars] = useState<number[]>(() => {
+    try {
+      return (localStorage.getItem(favoriteKey) || "")
+        .split(",")
+        .map(Number)
+        .filter((n) => n > 0);
+    } catch {
+      return [];
+    }
+  });
+  const toggleStar = (id: number) => {
+    const updated = stars.includes(id)
+      ? stars.filter((n) => n !== id)
+      : [...stars, id];
+    setStars(updated);
+    try {
+      localStorage.setItem(favoriteKey, updated.join(","));
+    } catch {
+      show(t("failed"));
+    }
+  };
   const device = devices.find((x) => x.id === selection)?.id ?? devices[0]?.id;
   async function test(upload = false) {
     if (!profile?.endpoint || !profile.token || busy) return;
@@ -360,6 +386,47 @@ export function Subscriptions(props: PageProps) {
           )}
         </details>
         <h3>{t("lineList")}</h3>
+        <p>
+          {t("activeStreams")} · {s.activity?.[0]?.streams ?? 0}　
+          {t("activeProfiles")} · {s.activity?.[0]?.profiles ?? 0}　
+          {t("activeSources")} · {s.activity?.[0]?.sources ?? 0}
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={availableOnly}
+            onChange={(e) => setAvailableOnly(e.target.checked)}
+          />
+          {t("availableOnly")}
+        </label>
+        <div className="row">
+          <label>
+            {t("lineSearch")}
+            <input
+              type="search"
+              value={match}
+              onChange={(e) => filter(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("region")}
+            <select value={region} onChange={(e) => setRegion(e.target.value)}>
+              <option value="">{t("allRegions")}</option>
+              {[
+                ...new Set(s.locations?.map((x) => x.region).filter(Boolean)),
+              ].map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          <Button
+            variant="outline"
+            aria-pressed={only}
+            onClick={() => setOnly(!only)}
+          >
+            {only ? "★" : "☆"} {t("starred")}
+          </Button>
+        </div>
         <Table
           heads={[
             "name",
@@ -370,57 +437,102 @@ export function Subscriptions(props: PageProps) {
             "probeTime",
             "action",
           ]}
-          rows={(s.locations ?? []).map((x) => [
-            bilingual(x.display_name, x.display_en) || x.name,
-            x.region || "—",
-            x.carrier || "—",
-            x.rate / 100 + "×",
-            <Badge
-              label={
-                x.maintenance
-                  ? "maintenance"
-                  : !x.fresh
-                    ? "down"
-                    : !x.synced
-                      ? "syncPending"
-                      : !x.observed
-                        ? "unknown"
-                        : x.reachable
-                          ? x.available
-                            ? "normal"
-                            : "limit"
-                          : "down"
-              }
-            />,
-            x.checked ? date(x.checked) : "—",
-            <Button
-              variant="outline"
-              disabled={
-                !device ||
-                !x.available ||
-                !x.fresh ||
-                x.maintenance ||
-                !x.synced ||
-                !x.observed ||
-                !x.reachable
-              }
-              onClick={() =>
-                ask({
-                  title: "profileIssue",
-                  action: "profile",
-                  hint: t("diagnosticInfo"),
-                  fields: [pass],
-                  data: { node: x.id, device, kind: format },
-                  after: (v) => {
-                    set(v);
-                    show("syncHint");
-                  },
-                })
-              }
-            >
-              {t("profileIssue")}
-            </Button>,
-          ])}
+          rows={(s.locations ?? [])
+            .filter(
+              (x) =>
+                (!availableOnly || x.available) &&
+                (!only || stars.includes(x.id)) &&
+                (!region || x.region === region) &&
+                [
+                  x.name,
+                  x.display_name,
+                  x.display_en,
+                  x.region,
+                  x.carrier,
+                  x.rate / 100 + "×",
+                ]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(match.trim().toLowerCase()),
+            )
+            .map((x) => [
+              <>
+                <Button
+                  variant="outline"
+                  aria-label={t("starred") + " " + x.name}
+                  aria-pressed={stars.includes(x.id)}
+                  onClick={() => toggleStar(x.id)}
+                >
+                  {stars.includes(x.id) ? "★" : "☆"}
+                </Button>{" "}
+                {bilingual(x.display_name, x.display_en) || x.name}
+                <small>
+                  {x.multi ? "VLESS · Trojan · SS" : x.stream ? "VLESS" : "—"}{" "}
+                  {x.native_enabled && (x.box_ready || x.xray_ready)
+                    ? "· REALITY"
+                    : ""}
+                </small>
+              </>,
+              x.region || "—",
+              x.carrier || "—",
+              x.rate / 100 + "×",
+              <Badge
+                label={
+                  x.maintenance
+                    ? "maintenance"
+                    : !x.fresh
+                      ? "down"
+                      : !x.synced
+                        ? "syncPending"
+                        : !x.observed
+                          ? "unknown"
+                          : x.reachable
+                            ? x.available
+                              ? "normal"
+                              : "limit"
+                            : "down"
+                }
+              />,
+              x.checked
+                ? date(x.checked) +
+                  " · " +
+                  t(
+                    x.probe_source === "external"
+                      ? "externalProbeJ"
+                      : "nodeProbeJ",
+                  ) +
+                  (x.observed && x.reachable && x.latency != null
+                    ? " · " + x.latency + " ms"
+                    : "")
+                : "—",
+              <Button
+                variant="outline"
+                disabled={
+                  !device ||
+                  !x.available ||
+                  !x.fresh ||
+                  x.maintenance ||
+                  !x.synced ||
+                  !x.observed ||
+                  !x.reachable
+                }
+                onClick={() =>
+                  ask({
+                    title: "profileIssue",
+                    action: "profile",
+                    hint: t("diagnosticInfo"),
+                    fields: [pass],
+                    data: { node: x.id, device, kind: format },
+                    after: (v) => {
+                      set(v);
+                      show("syncHint");
+                    },
+                  })
+                }
+              >
+                {t("profileIssue")}
+              </Button>,
+            ])}
         />
       </Panel>
       {profile?.secret && profile.device === device && (

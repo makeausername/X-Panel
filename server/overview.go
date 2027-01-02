@@ -10,11 +10,12 @@ func (r *request) extendedState(d M, admin bool) {
 	}
 	if !admin || r.can("tech audit") {
 		d["rollups"] = r.list(rollupSQL, admin, uid)
+		d["activity"] = r.list("select count(*) as streams,count(distinct uid) as accounts,count(distinct device) as profiles,count(distinct nullif(origin_hash,'')) as sources from stream_slots where until_at>now() and ($1 or uid=$2)", admin, uid)
 		d["traffic"] = r.list(`select date(b.happened at time zone s.timezone) as day,b.node,
  coalesce(sum(raw_mib) filter(where direction='upload'),0) uploaded,
  coalesce(sum(raw_mib) filter(where direction='download'),0) downloaded,
- sum(raw_bytes) raw_bytes,sum(raw_mib) raw_mib,sum(hundredths)/100.0 billed,count(*) batches
- from measured_usage b cross join settings s where ($1 or uid=$2)
+ sum(raw_bytes) raw_bytes,sum(raw_mib) raw_mib,sum(hundredths)/100.0 billed,sum(batches) batches
+ from (select happened,node,uid,direction,raw_bytes,raw_bytes*0.00000095367431640625 raw_mib,weighted*0.00000095367431640625 hundredths,batches from traffic_report) b cross join settings s where ($1 or uid=$2)
  and happened >= ((date(now() at time zone s.timezone)-30)::timestamp at time zone s.timezone)
  group by 1,2 order by 1 desc,2 limit 3100`, admin, uid)
 		d["accesses"] = r.list("select * from accesses where $1 or uid=$2 order by id desc limit 100", admin, uid)
@@ -22,7 +23,7 @@ func (r *request) extendedState(d M, admin bool) {
 	}
 	d["assets"] = r.list("select * from assets where (kind='client' and (active or $1)) or (kind='snippet' and $2) order by id desc limit 200", admin && r.can("ops"), admin && r.can("support"))
 	if !admin {
-		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.rate,n.build in ('0.5.0','0.6.0','0.7.0','0.8.0','0.9.0') as stream,n.build in ('0.7.0','0.8.0','0.9.0') as multi,n.native_ready,n.xray_ready,n.box_ready,n.display_name,n.display_en,n.native_key<>'' as native_enabled,n.min_level,coalesce("+deliverable+",false) and (s.quota*100-s.units)*1048576>=n.rate as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
+		d["locations"] = r.list("select n.id,n.name,n.region,n.carrier,n.latency,n.probe_source,n.rate,n.build in ('0.5.0','0.6.0','0.7.0','0.8.0','0.9.0') as stream,n.build in ('0.7.0','0.8.0','0.9.0') as multi,n.native_ready,n.xray_ready,n.box_ready,n.display_name,n.display_en,n.native_key<>'' and coalesce((s.effective->>'ip_cap')::int,0)=0 as native_enabled,n.min_level,coalesce("+deliverable+",false) and (s.quota*100-s.units)*1048576>=n.rate and exists(select 1 from accounts a where a.id=s.uid and not suspended and not subscription_paused) and not exists(select 1 from incidents i where i.uid=s.uid and (status in ('restricted','upheld') or (status='appealed' and decision<>''))) as available,n.maintenance,n.reachable,coalesce(n.checked>now()-interval '45 seconds',false) as observed,n.applied=n.revision as synced,n.checked,n.heartbeat>now()-interval '45 seconds' and n.running and (n.retired_at is null or n.retired_at>now()) as fresh from nodes n join measured_service s on xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0)) where s.uid=$1 and n.enrolled and not n.revoked order by priority,n.id", uid)
 		return
 	}
 	if r.can("finance audit") {
@@ -49,19 +50,26 @@ func (r *request) extendedState(d M, admin bool) {
 		d["agents"] = r.list("select id,email from accounts where role in ('owner','support') and not suspended order by id")
 	}
 	if r.can("") {
-		d["policySettings"] = r.list("select reward,first_only,reward_days,bonus,threshold,signup_group,signup_invite,channels,previous_brand is not null as rollback from settings")
+		d["policySettings"] = r.list("select gateway,mailer,reward,first_only,reward_days,bonus,threshold,signup_group,signup_invite,channels,previous_brand is not null as rollback from settings")
 		d["tasks"] = r.list("select * from tasks order by name")
 		d["outbox"] = r.list("select * from outbox order by id desc limit 150")
 		d["cleanupCount"] = r.count("select count(*) from outbox where sent<now()-interval '30 days'")
 	}
 }
 
+// Compare the same UTC window in one MVCC snapshot. Never repair a receipt
+// or adjust customer balances on the strength of a reporting difference.
+const trafficCheck = `
+with facts as (select uid,node,device,proto,direction,sum(raw_bytes) bytes,sum(weighted) rated,count(*) n
+from traffic_source where happened>=$1::timestamptz and happened<$1::timestamptz+interval '1 hour' group by 1,2,3,4,5),
+summary as (select * from traffic_hours where hr=$1)
+select count(*) from facts f full join summary h using(uid,node,device,proto,direction)
+where (f.bytes,f.rated,f.n) is distinct from (h.raw_bytes,h.weighted,h.batches)`
+
 const rollupSQL = `
 with source as (
- select date_trunc('hour',u.happened) hr,to_char(u.happened at time zone s.timezone,'YYYY-MM') mon,
- u.happened,u.uid,u.device,u.node,coalesce(t.transport,u.source) proto,u.direction,u.raw_bytes,u.hundredths
- from measured_usage u cross join settings s left join transfers t on t.node=u.node and t.batch=u.batch and u.source='transfer'
- where ($1 or u.uid=$2) and u.happened>=((date_trunc('month',now() at time zone s.timezone)-interval '11 months') at time zone s.timezone)
+ select date_trunc('hour',happened) hr,to_char(happened at time zone s.timezone,'YYYY-MM') mon,uid,nullif(device,0) device,node,proto,direction,raw_bytes,weighted*0.00000095367431640625 as hundredths,batches
+ from traffic_report cross join settings s where ($1 or uid=$2) and happened>=((date_trunc('month',now() at time zone s.timezone)-interval '11 months') at time zone s.timezone)
 ), totals as (
  select case when grouping(hr)=0 then 'hourUTC' when grouping(mon)=0 then 'month'
  when grouping(proto)=0 then 'protocol' when grouping(device)=0 then 'device'
@@ -69,7 +77,7 @@ with source as (
  coalesce(to_char(hr at time zone 'UTC','YYYY-MM-DD HH24:MI'),mon,proto,device::text,node::text,uid::text,'-') as bucket,
  sum(raw_bytes) as bytes,sum(hundredths)/100.0 as billed,
  coalesce(sum(raw_bytes) filter(where direction='upload'),0) as uploaded,
- coalesce(sum(raw_bytes) filter(where direction='download'),0) as downloaded,count(*) as batches
+ coalesce(sum(raw_bytes) filter(where direction='download'),0) as downloaded,sum(batches) as batches
  from source group by grouping sets ((hr),(mon),(proto),(device),(node),(uid))
  having (grouping(hr)=1 or hr>=date_trunc('hour',now())-interval '23 hours') and (grouping(uid)=1 or $1)
 ) select * from (select totals.*,row_number() over(partition by dimension order by billed desc,bucket) ranking from totals) x where ranking<=50 order by dimension,case when dimension in ('hourUTC','month') then bucket end desc,ranking`

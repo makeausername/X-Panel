@@ -187,7 +187,12 @@ export function Orders({
             <p>
               {date(receipt.paid_at)} ·{" "}
               {bilingual(receipt.snapshot.name, receipt.snapshot.en)} ·{" "}
-              {t(receipt.status)}
+              {t(receipt.status)} ·{" "}
+              {receipt.snapshot.addon
+                ? t(receipt.kind === "reset" ? "quotaReset" : "pack")
+                : receipt.snapshot.product === "lifetime"
+                  ? t("lifetime")
+                  : receipt.snapshot.months + " " + t("month")}
             </p>
             <h2>{money(receipt.amount, receipt.currency)}</h2>
             <p>{t(s.integration ? "balanceHint" : "orderHint")}</p>
@@ -221,7 +226,13 @@ export function Orders({
               <div>
                 <b>{bilingual(o.snapshot.name, o.snapshot.en)}</b>
                 <small>
-                  {t(o.kind)} · {fmtID(o.id)} · {date(o.created)}{" "}
+                  {t(o.kind === "reset" ? "quotaReset" : o.kind)}{" "}
+                  {o.snapshot.addon
+                    ? ""
+                    : o.snapshot.product === "lifetime"
+                      ? t("lifetime")
+                      : o.snapshot.months + " " + t("month")}{" "}
+                  · {fmtID(o.id)} · {date(o.created)}{" "}
                   {admin ? " · UID " + o.uid : ""}
                 </small>
               </div>

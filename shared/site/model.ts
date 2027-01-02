@@ -42,6 +42,9 @@ export type Product = {
   quota: number;
   speed: number;
   months: number;
+  product?: string;
+  reset_day?: number;
+  grid?: string;
 };
 type Article = {
   name: string;

@@ -185,9 +185,15 @@ func config(command string) (environment, error) {
 }
 
 func prepareDatabase(ctx context.Context, db *sql.DB, mode, command string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	budget := 30 * time.Second
+	// Historical backfill runs once, under the migration role. Runtime role
+	// checks and normal API requests keep their short deadlines.
+	if command == "migrate" || mode != "rehearsal" && mode != "staging" {
+		budget = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema + "\n" + byteSchema + "\n" + streamSchema + "\n" + downloadSchema + "\n" + groupSchema + "\n" + levelSchema + "\n" + businessSchema + "\n" + importSchema + "\n" + subscriptionSchema
+	migrations := schema + "\n" + usageSchema + "\n" + operationsSchema + "\n" + localSchema + "\n" + meteringSchema + "\n" + storefrontSchema + "\n" + deviceSchema + "\n" + commerceSchema + "\n" + byteSchema + "\n" + streamSchema + "\n" + downloadSchema + "\n" + groupSchema + "\n" + levelSchema + "\n" + businessSchema + "\n" + importSchema + "\n" + subscriptionSchema + "\n" + tradingSchema
 	if mode == "rehearsal" || mode == "staging" {
 		var safe bool
 		role := "xp_runtime"

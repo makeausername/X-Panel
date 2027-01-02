@@ -28,6 +28,7 @@ const usd: Field = ["currency", "currency", "CNY", ["CNY", "USD"]];
 
 export function Directory({ s, ask }: PageProps) {
   const [rows, set] = useState<Account[]>(s.accounts ?? []),
+    [directory, setDirectory] = useState(s),
     [query, search] = useState(""),
     [page, move] = useState(1),
     [ids, pick] = useState<number[]>([]),
@@ -40,6 +41,7 @@ export function Directory({ s, ask }: PageProps) {
         new URLSearchParams({ q: query, page: String(p) }),
       );
       set(next.accounts ?? []);
+      setDirectory(next);
       pick([]);
       move(p);
       error("");
@@ -76,7 +78,7 @@ export function Directory({ s, ask }: PageProps) {
         <Button
           type="button"
           variant="outline"
-          disabled={rows.length < 200}
+          disabled={page * 200 >= (directory.customers ?? 0)}
           onClick={() => load(page + 1)}
         >
           {t("nextPage")}
@@ -118,7 +120,7 @@ export function Directory({ s, ask }: PageProps) {
         </div>
       )}
       <Table
-        heads={["UID", "email", "segment", "tag", "created", "status"]}
+        heads={["UID", "email", "plan", "segment", "tag", "created", "status"]}
         rows={rows.map((x) => [
           <label>
             {ops && (
@@ -137,6 +139,10 @@ export function Directory({ s, ask }: PageProps) {
             {x.id}
           </label>,
           x.email,
+          (() => {
+            const a = directory.services?.find((v) => v.uid === x.id);
+            return a ? bilingual(a.name, a.en) : "—";
+          })(),
           x.segment,
           x.tag || "—",
           date(x.created),
@@ -508,6 +514,9 @@ export function Network(props: PageProps) {
       <Stats
         items={[
           ["nodes", s.nodes!.length],
+          ["activeAccounts", s.activity?.[0]?.accounts ?? 0],
+          ["activeStreams", s.activity?.[0]?.streams ?? 0],
+          ["activeSources", s.activity?.[0]?.sources ?? 0],
           ["recentDevices", s.online?.length ?? 0],
           ["backlog", s.nodes!.reduce((v, x) => v + x.pending + x.backlog, 0)],
         ]}
@@ -785,6 +794,62 @@ export function Jobs({ s, ask }: PageProps) {
   const p = s.policySettings![0];
   return (
     <>
+      <Panel
+        title="channelSetup"
+        tools={
+          <Button
+            variant="outline"
+            onClick={() =>
+              ask({
+                title: "channelSetup",
+                action: "channelSetup",
+                hint: t("channelNote"),
+                fields: [
+                  [
+                    "gateway",
+                    "paymentDriver",
+                    p.gateway || "unconfigured",
+                    [
+                      "unconfigured",
+                      "Epay",
+                      "AlipayF2F",
+                      "Stripe",
+                      "PayPal",
+                      "Cryptomus",
+                      "Smogate",
+                    ],
+                  ],
+                  [
+                    "mailer",
+                    "mailDriver",
+                    p.mailer || "unconfigured",
+                    [
+                      "unconfigured",
+                      "SMTP",
+                      "Resend",
+                      "SES",
+                      "Mailgun",
+                      "SendGrid",
+                      "Postmark",
+                      "Postal",
+                      "AlibabaCloud",
+                      "Mailchimp",
+                    ],
+                  ],
+                  pass,
+                ],
+              })
+            }
+          >
+            {t("edit")}
+          </Button>
+        }
+      >
+        <p>
+          {t(p.gateway || "unconfigured")} · {t(p.mailer || "unconfigured")}
+        </p>
+        <p>{t("channelNote")}</p>
+      </Panel>
       <Panel
         title="policySettings"
         tools={

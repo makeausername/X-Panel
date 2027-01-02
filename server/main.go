@@ -67,6 +67,9 @@ var importSchema string
 //go:embed migrations/016_subscription.sql
 var subscriptionSchema string
 
+//go:embed migrations/017_operations.sql
+var tradingSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -99,6 +102,7 @@ type fields struct {
 	RewardDays *int
 
 	CpuMs, DiskFree                  int64
+	Summary                          []string
 	Known                            map[int64]string
 	Level                            *int
 	ResetDay                         *int
@@ -117,6 +121,9 @@ type fields struct {
 
 	Addon, Accepted                                                                                                                                                                                         bool
 	Policy, PolicyEn, Attachment                                                                                                                                                                            string
+	Grid, Product, Flow, Source, Gateway, Mailer                                                                                                                                                            string
+	IPCap, ConnectionCap                                                                                                                                                                                    int
+	BindHWID, SharedSpeed                                                                                                                                                                                   bool
 	ID, Amount, Price, Months, Quota, Devices, Speed, Revision, UID, Remaining, Node, Mib                                                                                                                   int64
 	Email, Password, Code, Secret, Role, Name, En, Lang, Currency, Group, Key, Ref, Coupon, Text, Note, Zone, Color, Contact, Link, Guide, GuideEn, Notice, NoticeEn, Kind, Token, Batch, Happened, Purpose string
 	Enabled, Internal, Marketing, Running, Reachable                                                                                                                                                        bool
@@ -232,6 +239,9 @@ func (a *app) handle(c *gin.Context) {
 	write := c.Request.Method == "POST"
 	if write {
 		limit := int64(65536)
+		if r.area == "" && c.Param("kind") == "node" {
+			limit = 512 << 10
+		}
 		if r.area == "admin" && (r.action == "validateSite" || r.action == "saveSite" || r.action == "publishSite") {
 			limit = 768 << 10
 		}
@@ -253,7 +263,7 @@ func (a *app) handle(c *gin.Context) {
 	if !write && c.Param("token") != "" {
 		r.recordRefresh()
 	}
-	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !write})
+	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !write && c.Param("token") == ""})
 	check(err)
 	defer tx.Rollback()
 	r.tx = tx
@@ -419,7 +429,7 @@ func (a *app) upkeep(ctx context.Context) {
 				`WITH closed AS (UPDATE alerts a SET resolved=now() FROM nodes n WHERE a.node=n.id AND resolved IS NULL AND (n.revoked OR (n.running AND n.backlog<80 AND n.heartbeat>now()-interval '45 seconds' AND n.reachable AND n.checked>now()-interval '45 seconds')) RETURNING a.node)
   INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'alertClosed',s.channels,a.lang,closed.node::text FROM closed CROSS JOIN accounts a CROSS JOIN settings s WHERE a.role in ('tech','owner') and not a.suspended`,
 				"delete from sessions where expires<=now()", "delete from mailbox where expires<=now()",
-				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon,uid,id,part_paid,currency), released AS (INSERT INTO ledger(uid,oid,kind,amount,currency,note) SELECT uid,id,'return',part_paid,currency,'expired' FROM old WHERE part_paid>0)
+				`WITH expired_slots AS (DELETE FROM stream_slots WHERE until_at<=now()), old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-case when kind='upgrade' then interval '15 minutes' else interval '30 minutes' end RETURNING coupon,uid,id,part_paid,currency), released AS (INSERT INTO ledger(uid,oid,kind,amount,currency,note) SELECT uid,id,'return',part_paid,currency,'expired' FROM old WHERE part_paid>0)
   UPDATE coupons SET remaining=remaining+x.n FROM (SELECT coupon,count(*) n FROM old GROUP BY coupon) x WHERE code=x.coupon`,
 				`WITH soon AS (INSERT INTO reminders SELECT uid,oid FROM periods WHERE NOT revoked AND ends BETWEEN now() AND now()+interval '3 days' AND NOT EXISTS(SELECT 1 FROM periods p WHERE p.uid=periods.uid AND NOT p.revoked AND p.ends>periods.ends) ON CONFLICT DO NOTHING RETURNING uid,oid), added AS (INSERT INTO events(uid,kind,message) SELECT uid,'expiring',oid::text FROM soon RETURNING uid,message)
   INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'expiring',s.channels,a.lang,x.message FROM added x JOIN accounts a ON a.id=x.uid CROSS JOIN settings s`,

@@ -25,7 +25,7 @@ func (r *request) nativeSync(id int64, paused bool) ([]agent.Native, string) {
  join nodes n on n.id=$1 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))
  join accounts a on a.id=s.uid and not a.suspended
  cross join lateral (select id,feed_nonce,feed_digest,stream_digest from devices where uid=s.uid order by id limit s.devices) d
- where d.feed_nonce is not null and d.feed_digest is not null and d.stream_digest is not null and s.units<s.quota*100
+ where coalesce((s.effective->>'ip_cap')::int,0)=0 and d.feed_nonce is not null and d.feed_digest is not null and d.stream_digest is not null and s.units<s.quota*100
  and not exists(select 1 from incidents i where i.uid=s.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))
  order by d.id limit 2049`, id)
 		check(err)

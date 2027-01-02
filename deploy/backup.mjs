@@ -115,7 +115,13 @@ async function snapshot() {
           "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='devices' and column_name='sub_digest') as ready",
         )
       ).rows[0].ready
-        ? 12
+        ? (
+            await c.query(
+              "select to_regclass('public.traffic_hours') is not null as ready",
+            )
+          ).rows[0].ready
+          ? 13
+          : 12
         : (
               await c.query(
                 "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='devices' and column_name='import_digest') as ready",
@@ -193,7 +199,7 @@ async function verify() {
           ? v3
           : tables;
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(data.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(data.version) ||
     included.some((n) => !Array.isArray(data.tables[n]))
   )
     throw Error("Unsupported snapshot");
@@ -228,6 +234,7 @@ async function verify() {
       ...(data.version >= 10 ? ["014_business"] : []),
       ...(data.version >= 11 ? ["015_import"] : []),
       ...(data.version >= 12 ? ["016_subscription"] : []),
+      ...(data.version >= 13 ? ["017_operations"] : []),
     ])
       await c.query(readFileSync("server/migrations/" + file + ".sql", "utf8"));
     await c.query("DELETE FROM settings");
@@ -316,6 +323,8 @@ async function verify() {
       await c.query(
         readFileSync("server/migrations/016_subscription.sql", "utf8"),
       );
+    if (data.version >= 13) await c.query("truncate traffic_hours");
+    await c.query(readFileSync("server/migrations/017_operations.sql", "utf8"));
     await c.query("COMMIT");
     console.log("Restored isolated copy / 已还原到独立数据库", database);
   } finally {

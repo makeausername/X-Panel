@@ -14,7 +14,7 @@ func finger(u User) string {
 	return hex.EncodeToString(sum[:12])
 }
 func Inventory(users []User) map[int64]string {
-	if len(users) == 0 || len(users) > 1000 {
+	if len(users) == 0 || len(users) > 10000 {
 		return nil
 	}
 	out := make(map[int64]string, len(users))
@@ -40,10 +40,64 @@ func Changes(users []User, known map[int64]string) ([]User, []int64) {
 	}
 	return changed, removed
 }
+
+// Large inventories exchange fixed-size digests. Each changed partition
+// is replaced in full so deletions don't require per-user tombstones.
+const Partitions = 256
+
+func Summary(users []User) []string {
+	var data [Partitions][]byte
+	for _, u := range users {
+		p := u.UID % Partitions
+		if p < 0 {
+			return nil
+		}
+		data[p] = append(data[p], finger(u)...)
+	}
+	sums := make([]string, Partitions)
+	for i, b := range data {
+		h := sha256.Sum256(b)
+		sums[i] = hex.EncodeToString(h[:16])
+	}
+	return sums
+}
+func Differences(users []User, prev []string) ([]User, []int) {
+	if len(prev) != Partitions {
+		return users, nil
+	}
+	var updated [Partitions]bool
+	var replace []int
+	for i, s := range Summary(users) {
+		if prev[i] != s {
+			updated[i] = true
+			replace = append(replace, i)
+		}
+	}
+	var changed []User
+	for _, u := range users {
+		if updated[u.UID%Partitions] {
+			changed = append(changed, u)
+		}
+	}
+	return changed, replace
+}
 func Apply(users []User, cfg Config) ([]User, error) {
 	m := map[int64]User{}
 	if cfg.Delta {
+		var replaced [Partitions]bool
+		for _, p := range cfg.Replace {
+			if p < 0 || p >= Partitions || replaced[p] {
+				return nil, errors.New("invalid partition")
+			}
+			replaced[p] = true
+		}
 		for _, u := range users {
+			if u.UID <= 0 {
+				return nil, errors.New("invalid local user")
+			}
+			if replaced[u.UID%Partitions] {
+				continue
+			}
 			m[u.UID] = u
 		}
 		for _, id := range cfg.Removed {

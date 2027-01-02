@@ -94,13 +94,33 @@ function Portal(props: PageProps) {
         : "active";
   const [priceError, warn] = useState("");
   const [pricing, requestPrice] = useState(false);
-  const orderPlan = async (p: Plan) => {
+  const [durations, setDurations] = useState<Record<number, number>>({});
+  const choices = (p: Plan) =>
+    [
+      [p.months, p.price],
+      ...(p.grid && p.grid !== "-"
+        ? p.grid.split(",").map((pair) => pair.split("=").map(Number))
+        : []),
+    ].sort((x, y) => x[0] - y[0]);
+  const selected = (p: Plan) => {
+    const [months, price] = choices(p).find(([m]) => m === durations[p.id]) ?? [
+      p.months,
+      p.price,
+    ];
+    return { ...p, months, price };
+  };
+  const orderPlan = async (p: Plan, next = false) => {
+    const purpose = next ? "next" : "";
     warn("");
     let offer = "";
-    if (a && !p.addon && a.plan !== p.id) {
+    if (a && !next && !p.addon && a.plan !== p.id) {
       requestPrice(true);
       try {
-        const preview = await call("quote", { id: p.id, revision: p.revision });
+        const preview = await call("quote", {
+          id: p.id,
+          revision: p.revision,
+          months: p.months,
+        });
         offer =
           t("upgradeCredit") +
           " " +
@@ -119,29 +139,44 @@ function Portal(props: PageProps) {
     }
 
     ask({
-      title: p.addon
-        ? "pack"
-        : a
-          ? a.plan === p.id
-            ? "renew"
-            : "upgrade"
-          : "buy",
+      title: next
+        ? "scheduleChange"
+        : p.product === "reset"
+          ? "quotaReset"
+          : p.addon
+            ? "pack"
+            : a
+              ? a.plan === p.id
+                ? "renew"
+                : "upgrade"
+              : "buy",
       action: "order",
       hint:
         offer +
         bilingual(p.name, p.en) +
+        (p.addon
+          ? ""
+          : p.product === "lifetime"
+            ? " · " + t("lifetime")
+            : " · " + p.months + " " + t("month")) +
         " · " +
         (p.trial ? t("trial") : money(p.price, p.currency)) +
         "\n" +
-        (p.addon
-          ? t("packHint")
-          : a && a.plan !== p.id
-            ? t("upgradeHint")
-            : t("quote")),
+        (next
+          ? t("scheduleHint")
+          : p.product === "reset"
+            ? t("quotaResetHint")
+            : p.addon
+              ? t("packHint")
+              : a && a.plan !== p.id
+                ? t("upgradeHint")
+                : t("quote")),
       fields: p.trial ? [] : [["coupon", "coupon"]],
       data: {
         id: p.id,
         revision: p.revision,
+        months: p.months,
+        purpose,
         key: crypto.randomUUID(),
       },
       after: () => go("orders"),
@@ -186,12 +221,38 @@ function Portal(props: PageProps) {
                   <small>{bilingual(p.category, p.category_en)}</small>
                 )}
                 <h2>{bilingual(p.name, p.en)}</h2>
+                {choices(p).length > 1 && (
+                  <label>
+                    {t("billingTerm")}
+                    <select
+                      value={selected(p).months}
+                      onChange={(e) =>
+                        setDurations({
+                          ...durations,
+                          [p.id]: Number(e.target.value),
+                        })
+                      }
+                    >
+                      {choices(p).map(([m, c]) => (
+                        <option key={m} value={m}>
+                          {m} {t("month")} · {money(c, p.currency)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <strong>
-                  {p.trial ? t("trial") : money(p.price, p.currency)}
+                  {p.trial ? t("trial") : money(selected(p).price, p.currency)}
                 </strong>
                 <small>
-                  {p.addon ? t("pack") : p.months + " " + t("month")}
-                  {!p.addon && !!p.reset_day && (
+                  {p.product === "lifetime"
+                    ? t("lifetime")
+                    : p.product === "reset"
+                      ? t("quotaReset")
+                      : p.addon
+                        ? t("pack")
+                        : selected(p).months + " " + t("month")}
+                  {!p.addon && p.product !== "lifetime" && !!p.reset_day && (
                     <small>
                       {" "}
                       /{" "}
@@ -201,39 +262,71 @@ function Portal(props: PageProps) {
                     </small>
                   )}
                 </small>
-                {(p.addon
-                  ? [dataSize(p.quota), t("packHint")]
-                  : [
-                      dataSize(p.quota) + " / " + t("monthlyUnit"),
-                      p.speed + " Mbps",
-                      t("devicesN") + " · " + p.devices,
-                    ]
+                {(p.product === "reset"
+                  ? [t("quotaResetHint")]
+                  : p.addon
+                    ? [dataSize(p.quota), t("packHint")]
+                    : [
+                        dataSize(p.quota) +
+                          " / " +
+                          t(p.reset_day === -1 ? "wholeTerm" : "monthlyUnit"),
+                        p.speed + " Mbps",
+                        t("devicesN") + " · " + p.devices,
+                      ]
                 ).map((v) => (
                   <p key={v}>
                     <Check />
                     {v}
                   </p>
                 ))}
+                {!!p.ip_cap && (
+                  <p>
+                    {t("maxSources")} · {p.ip_cap}
+                  </p>
+                )}
+                {!!p.connection_cap && (
+                  <p>
+                    {t("activeStreams")} · {p.connection_cap}
+                  </p>
+                )}
+                {p.bind_hwid && <p>{t("hardwareLock")}</p>}
+                {p.shared_speed && <p>{t("sharedSpeed")}</p>}
                 <Button
                   disabled={
                     pricing ||
                     me.suspended ||
                     !brand.payments ||
-                    (p.addon && !a)
+                    (p.addon && !a) ||
+                    (!p.addon && a?.effective?.product === "lifetime")
                   }
-                  onClick={() => orderPlan(p)}
+                  onClick={() => orderPlan(selected(p))}
                 >
                   {t(
-                    p.addon
-                      ? "pack"
-                      : a
-                        ? a.plan === p.id
-                          ? "renew"
-                          : "upgrade"
-                        : "buy",
+                    p.product === "reset"
+                      ? "quotaReset"
+                      : p.addon
+                        ? "pack"
+                        : a
+                          ? a.plan === p.id
+                            ? "renew"
+                            : "upgrade"
+                          : "buy",
                   )}
                   <ArrowRight />
                 </Button>
+                {a &&
+                  !p.addon &&
+                  !p.trial &&
+                  a.effective?.product !== "lifetime" &&
+                  a.plan !== p.id && (
+                    <Button
+                      variant="outline"
+                      disabled={pricing || me.suspended || !brand.payments}
+                      onClick={() => orderPlan(selected(p), true)}
+                    >
+                      {t("scheduleChange")}
+                    </Button>
+                  )}
               </section>
             ))}
           </div>
@@ -278,7 +371,8 @@ function Portal(props: PageProps) {
               </>,
               date(d.created),
               <>
-                {d.sub_last ? date(d.sub_last) : "—"}
+                {d.sub_last ? date(d.sub_last) : "—"} {d.client_family}{" "}
+                {d.bound && t("boundDevice")}
                 {d.sub_limited && (
                   <small>
                     {t("subLimited")} {date(d.sub_limited)}
@@ -610,7 +704,10 @@ function Portal(props: PageProps) {
             {a ? (
               <>
                 <p>
-                  {t(state)} · {t("expires")} {date(a.paid_until)}
+                  {t(state)} · {t("expires")}{" "}
+                  {a.effective?.product === "lifetime"
+                    ? t("lifetime")
+                    : date(a.paid_until)}
                 </p>
                 <h3>
                   {dataSize(Math.max(0, a.quota - (a.billed ?? a.used)))}{" "}
@@ -637,11 +734,23 @@ function Portal(props: PageProps) {
                 {t(a ? "connectNow" : "shop")}
                 <ArrowRight />
               </Button>
-              {plan && !plan.trial && (
+              {plan && !plan.trial && a?.effective?.product !== "lifetime" && (
                 <Button
                   variant="ghost"
                   disabled={!brand.payments || me.suspended}
-                  onClick={() => orderPlan(plan)}
+                  onClick={() =>
+                    orderPlan(
+                      choices(plan).some(([m]) => m === a?.effective?.months)
+                        ? {
+                            ...plan,
+                            months: a!.effective!.months,
+                            price: choices(plan).find(
+                              ([m]) => m === a?.effective?.months,
+                            )![1],
+                          }
+                        : plan,
+                    )
+                  }
                 >
                   {t("renew")}
                 </Button>
@@ -653,7 +762,12 @@ function Portal(props: PageProps) {
               items={[
                 ["used", dataSize(a.billed ?? a.used)],
                 ["devices", s.devices!.length + " / " + a.devices],
-                ["next", date(resetDate(a))],
+                [
+                  "next",
+                  a.effective?.product === "lifetime"
+                    ? t("noReset")
+                    : date(resetDate(a)),
+                ],
               ]}
             />
           )}
