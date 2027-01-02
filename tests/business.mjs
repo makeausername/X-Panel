@@ -180,6 +180,13 @@ try {
   await user("qr", { kind: "private" }, 403);
   await user("feed", { name: "   ", password }, 400);
   assert.equal((await user()).devices.length, 0);
+  // The first probe can precede listener startup. Wait on read-only
+  // eligibility rather than retrying a device issuance.
+  await eventually(async () =>
+    (await user()).locations?.some(
+      (n) => n.available && n.multi && (!process.env.XP_XRAY || n.native_ready),
+    ),
+  );
   const firstFeed = await user("feed", { name: "Demo", password });
   assert.ok(firstFeed.device > 0);
   assert.ok((await parent()).referralDays.some((day) => day.joined > 0));

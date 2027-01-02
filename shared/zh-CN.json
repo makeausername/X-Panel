@@ -701,7 +701,7 @@
   "coreState": "运行内核",
   "baseOnly": "内置内核",
   "corePending": "扩展内核等待同步",
-  "coreSynced": "内置、Xray 和 sing-box 已同步",
+  "coreSynced": "已同步 · Xray 26.12.31 + sing-box 1.14.13",
   "nativeWait": "正在等待节点同步设备，通常需要几秒。",
   "nativeHelp": "使用原生 TCP。测试环境仅允许指定服务，UDP 仅支持内部回显测试。"
 }

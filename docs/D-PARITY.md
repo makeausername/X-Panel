@@ -1,5 +1,11 @@
 # D1 / E1 业务对照与验收边界 / Feature map
 
+## F 兼容范围 / Native transport
+
+F 新增原生 VLESS TCP、REALITY、Vision 与数字等级。节点同时检查等级和分组，公共范围必须显式开启。UDP 仅用于受控回显。安装、入口和限制见[运行指南](NATIVE.md)。下方 E 和 D 为各自阶段的基线。
+
+F adds native TCP, REALITY, Vision and numeric access levels. Public groups require explicit opt-in. UDP is restricted to the internal echo service. See the [runtime guide](NATIVE.md). E and D below describe the historical baselines.
+
 ## E 兼容范围 / Compatibility
 
 | UIM 输出 | X-Panel 行为与验证范围 |

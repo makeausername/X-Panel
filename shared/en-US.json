@@ -701,7 +701,7 @@
   "coreState": "Runtime",
   "baseOnly": "Built-in",
   "corePending": "Additional engines pending sync",
-  "coreSynced": "Built-in, Xray and sing-box synced",
+  "coreSynced": "Synced · Xray 26.12.31 + sing-box 1.14.13",
   "nativeWait": "Waiting for the node to sync your device. This usually takes a few seconds.",
   "nativeHelp": "Uses native TCP. This test environment allows designated services only. UDP is limited to the internal echo test."
 }

@@ -138,6 +138,21 @@ run("node", {
   XP_PORT,
   XP_DATA: resolve(dir, "node-state"),
 });
+// Give the listener time to bind without blocking maintenance recovery.
+for (let i = 0; i < 20; i++) {
+  if (
+    await fetch("http://127.0.0.1:" + XP_PORT + "/health", {
+      signal: AbortSignal.timeout(1000),
+    })
+      .then(async (r) => {
+        await r.body?.cancel();
+        return r.ok;
+      })
+      .catch(() => false)
+  )
+    break;
+  await sleep(250);
+}
 run("probe", { XP_PROBE: probe, XP_PORT });
 const runId = randomBytes(16).toString("hex");
 writeFileSync(resolve(dir, "runner"), runId);
