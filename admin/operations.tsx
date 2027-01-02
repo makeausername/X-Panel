@@ -263,13 +263,111 @@ export function Cards({ s, ask }: PageProps) {
     </Panel>
   );
 }
-export function Reports({ s }: PageProps) {
+export function Reports({ s, ask }: PageProps) {
+  const policy = s.settings[0];
+  const role = s.me![0].role;
   const [currency, setCurrency] = useState("");
   const [uid, search] = useState("");
   const inCurrency = (x: { currency: string }) =>
     !currency || currency === x.currency;
   return (
     <>
+      {s.unconfirmed?.length ? (
+        <Panel title="unconfirmed">
+          <p>{t("receiptRule")}</p>
+          <Table
+            heads={[
+              "node",
+              "user",
+              "device",
+              "time",
+              "protocol",
+              "reserved",
+              "action",
+            ]}
+            rows={s.unconfirmed.map((x) => [
+              x.node,
+              x.uid,
+              x.device,
+              date(x.claimed),
+              x.transport +
+                " / " +
+                t(x.direction === "upload" ? "uploaded" : "downloaded"),
+              x.octets + " B @ " + x.rate / 100 + "x",
+              x.reviewer ? (
+                x.delivered + " B / #" + x.reviewer + " / " + x.review_note
+              ) : ["owner", "finance"].includes(role) ? (
+                <Button
+                  onClick={() =>
+                    ask({
+                      title: "manualReceipt",
+                      action: "reconcileStream",
+                      data: { id: x.node, batch: x.batch },
+                      hint:
+                        x.batch + " / " + x.octets + " B / " + t("receiptRule"),
+                      fields: [
+                        ["confirmed", "confirmedBytes", undefined, "number"],
+                        ["note", "reason"],
+                        pass,
+                      ],
+                    })
+                  }
+                >
+                  {t("manualReceipt")}
+                </Button>
+              ) : (
+                t("unknown")
+              ),
+            ])}
+          />
+        </Panel>
+      ) : null}
+      {s.lifecycle && (
+        <Panel
+          title="operationsRules"
+          tools={
+            ["owner", "ops"].includes(role) && (
+              <Button
+                onClick={() =>
+                  ask({
+                    action: "businessPolicy",
+                    title: "operationsRules",
+                    fields: [
+                      num("remaining", "inviteLimit", policy.invite_limit),
+                      num("days", "inviteDays", policy.invite_days),
+                      num("hours", "refreshHours", policy.refresh_hours),
+                      [
+                        "kind",
+                        "selectorMode",
+                        policy.profile_mode,
+                        ["select", "region"],
+                      ],
+                      pass,
+                    ],
+                  })
+                }
+              >
+                {t("edit")}
+              </Button>
+            )
+          }
+        >
+          <p>
+            {t("selectorMode")} / {t(policy.profile_mode)} /{" "}
+            {policy.refresh_hours} h
+          </p>
+          <details>
+            <summary>
+              {t("expiredPreview")} ({s.lifecycle.length})
+            </summary>
+            <p>{t("previewHelp")}</p>
+            <Table
+              heads={["user", "time"]}
+              rows={s.lifecycle.map((x) => [x.id, date(x.expired)])}
+            />
+          </details>
+        </Panel>
+      )}
       {s.sales && (
         <Panel
           title="productSales"
@@ -357,7 +455,7 @@ export function Reports({ s }: PageProps) {
   );
 }
 function supportsClient(n: NodeInfo) {
-  return ["0.5.0", "0.6.0", "0.7.0", "0.8.0"].includes(n.build);
+  return ["0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0"].includes(n.build);
 }
 export function health(n: NodeInfo) {
   if (n.revoked) return "revoked";
@@ -395,7 +493,7 @@ export function Network(props: PageProps) {
       case "backlog":
         return n.pending + n.backlog > 0;
       case "multiOnly":
-        return ["0.7.0", "0.8.0"].includes(n.build);
+        return ["0.7.0", "0.8.0", "0.9.0"].includes(n.build);
       case "streamLegacy":
         return !supportsClient(n);
       default:
@@ -477,9 +575,25 @@ export function Network(props: PageProps) {
                       : t("coreSynced"),
                 ],
                 [
+                  "connections",
+                  n.fresh && n.connections != null
+                    ? n.connections
+                    : t("unknown"),
+                ],
+                [
+                  "engines",
+                  [n.xray_ready, n.box_ready]
+                    .map((ok) =>
+                      !n.native_enabled || !n.fresh
+                        ? t("unknown")
+                        : t(ok ? "coreSynced" : "corePending"),
+                    )
+                    .join(" / "),
+                ],
+                [
                   "clientProfiles",
                   t(
-                    ["0.7.0", "0.8.0"].includes(n.build)
+                    ["0.7.0", "0.8.0", "0.9.0"].includes(n.build)
                       ? "multiReady"
                       : supportsClient(n)
                         ? "streamReady"
@@ -577,6 +691,9 @@ export function Network(props: PageProps) {
                           data: { id: n.id },
                           hint: n.name + " · " + t("fleetHint"),
                           fields: [
+                            ["displayName", "displayCN", n.display_name],
+                            ["displayEn", "displayEN", n.display_en],
+                            num("resetDay", "nodeCalendar", n.reset_day),
                             ["region", "region", n.region],
                             ["carrier", "carrier", n.carrier],
                             num("rank", "rank", n.priority),

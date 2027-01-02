@@ -158,6 +158,8 @@ export function Incidents({ s, ask }: PageProps) {
   );
 }
 export function Records({ s }: PageProps) {
+  const [dimension, group] = useState("hourUTC");
+  const summary = (s.rollups ?? []).filter((x) => x.dimension === dimension);
   const [days, setDays] = useState(7);
   const [line, setLine] = useState(0);
   const zone = s.settings[0].timezone;
@@ -192,6 +194,56 @@ export function Records({ s }: PageProps) {
   const [uid, search] = useState("");
   return (
     <>
+      <Panel
+        title="historyGroups"
+        tools={
+          <Button
+            variant="outline"
+            disabled={!summary.length}
+            onClick={() => download(dimension, summary)}
+          >
+            {t("downloadData")}
+          </Button>
+        }
+      >
+        <select
+          aria-label={t("historyGroups")}
+          value={dimension}
+          onChange={(e) => group(e.target.value)}
+        >
+          {[
+            "hourUTC",
+            "month",
+            "protocol",
+            "device",
+            "node",
+            ...(admin ? ["user"] : []),
+          ].map((k) => (
+            <option key={k} value={k}>
+              {t(k)}
+            </option>
+          ))}
+        </select>
+        <p>{t("historyHelp")}</p>
+        <Table
+          heads={[
+            dimension,
+            "uploaded",
+            "downloaded",
+            "rawVolume",
+            "chargedVolume",
+            "batches",
+          ]}
+          rows={summary.map((x) => [
+            x.bucket,
+            dataSize(x.uploaded / 1048576),
+            dataSize(x.downloaded / 1048576),
+            dataSize(x.bytes / 1048576),
+            dataSize(x.billed),
+            x.batches,
+          ])}
+        />
+      </Panel>
       <Panel
         title="trafficSummary"
         tools={

@@ -108,18 +108,19 @@ func (c *companion) init() error {
 		}
 		c.sni = "xp.test"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	banner, err := exec.CommandContext(ctx, c.bin, "version").Output()
-	if err != nil || !bytes.HasPrefix(banner, []byte("Xray 26.12.31 ")) {
-		return badFrame
-	}
 	box := os.Getenv("XP_BOX")
 	if !filepath.IsAbs(box) || link && box != "/opt/xray/sing-box" {
 		return badFrame
 	}
-	banner, err = exec.CommandContext(ctx, box, "version").Output()
-	if err != nil || !bytes.HasPrefix(banner, []byte("sing-box version 1.14.13")) {
+	// A failed version check disables only that executable. Never execute an
+	// unchecked binary, including when the other engine is healthy.
+	if !matchesBuild(c.bin, "Xray 26.12.31 ") {
+		c.bin = ""
+	}
+	if !matchesBuild(box, "sing-box version 1.14.13") {
+		box = ""
+	}
+	if c.bin == "" && box == "" {
 		return badFrame
 	}
 	file := filepath.Join(c.dir, "native.identity")
@@ -217,11 +218,14 @@ func (c *companion) forward(conn net.Conn) {
 		return
 	}
 	defer peer.Close()
-	deadline := time.Now().Add(30 * time.Minute)
-	_ = conn.SetDeadline(deadline)
-	_ = peer.SetDeadline(deadline)
+	extend := func() {
+		until := time.Now().Add(5 * time.Minute)
+		_ = conn.SetDeadline(until)
+		_ = peer.SetDeadline(until)
+	}
+	extend()
 	done := make(chan struct{}, 2)
-	cp := func(dst, src net.Conn) { _, _ = io.Copy(dst, src); done <- struct{}{} }
+	cp := func(dst, src net.Conn) { _, _ = io.Copy(dst, activityReader{src, extend}); done <- struct{}{} }
 	go cp(peer, conn)
 	go cp(conn, peer)
 	<-done
@@ -249,7 +253,7 @@ func (c *companion) config(port int, clients []agent.Native) ([]byte, error) {
 	return json.Marshal(params{"log": params{"loglevel": "none"}, "inbounds": []params{in}, "outbounds": exits, "routing": params{"domainStrategy": "AsIs", "rules": rules}})
 }
 func (c *companion) apply(cfg agent.Config) {
-	if len(cfg.NativeSet) != 64 || len(cfg.Native) > 2048 {
+	if c.bin == "" || len(cfg.NativeSet) != 64 || len(cfg.Native) > 2048 {
 		return
 	}
 	running := c.running()
@@ -315,7 +319,7 @@ func (c *companion) apply(cfg agent.Config) {
 	_ = cmd.Process.Kill()
 }
 func (w *worker) drain() {
-	for range 120 {
+	for range 900 {
 		if w.inUse.Load() == 0 {
 			break
 		}
@@ -326,4 +330,28 @@ func (w *worker) drain() {
 		}
 	}
 	_ = w.cmd.Process.Kill()
+}
+
+// Only an idle connection should time out while a generation is active.
+type activityReader struct {
+	source  io.Reader
+	refresh func()
+}
+
+func (a activityReader) Read(buf []byte) (int, error) {
+	n, err := a.source.Read(buf)
+	if n > 0 {
+		a.refresh()
+	}
+	return n, err
+}
+
+func matchesBuild(bin, prefix string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	banner, err := exec.CommandContext(ctx, bin, "version").Output()
+	if err != nil || !bytes.HasPrefix(banner, []byte(prefix)) {
+		return false
+	}
+	return strings.HasSuffix(prefix, " ") || len(banner) == len(prefix) || strings.ContainsRune(" \r\n", rune(banner[len(prefix)]))
 }

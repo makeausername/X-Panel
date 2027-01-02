@@ -156,7 +156,7 @@ async function download(
   secret: string,
   suffix = "",
   attempt = 0,
-): Promise<void> {
+): Promise<File> {
   const response = await fetch(
     "/api/user/subscription?format=" + kind + suffix,
     {
@@ -182,7 +182,8 @@ async function download(
   )
     throw Error();
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  a.href = URL.createObjectURL(blob);
   a.download =
     "xpanel-" +
     kind +
@@ -202,6 +203,7 @@ async function download(
     }[kind];
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return new File([blob], a.download, { type: blob.type });
 }
 export function Connect({ s, ask, go }: PageProps) {
   const os = platform();
@@ -220,6 +222,11 @@ export function Connect({ s, ask, go }: PageProps) {
   const [status, show] = useState("");
   const [busy, pending] = useState(false);
   const [saved, keep] = useState<Result>();
+  const [portable, offer] = useState<{
+    file: File;
+    device?: number;
+    kind: string;
+  }>();
   if (!a) return null;
   const fixed =
     client === "trojan"
@@ -257,7 +264,10 @@ export function Connect({ s, ask, go }: PageProps) {
   async function save(secret: string) {
     pending(true);
     try {
-      await download(client, secret, suffix);
+      offer(undefined);
+      const file = await download(client, secret, suffix);
+      if (file && navigator.canShare?.({ files: [file] }))
+        offer({ file, device: device?.id, kind: client + suffix });
       show("clientSaved");
     } catch {
       show("feedError");
@@ -358,6 +368,22 @@ export function Connect({ s, ask, go }: PageProps) {
           )}
         </Button>
       </div>
+      {portable &&
+        device?.linked &&
+        portable.device === device.id &&
+        portable.kind === client + suffix &&
+        status === "clientSaved" && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              void navigator.share({ files: [portable.file] }).catch((e) => {
+                if (e.name !== "AbortError") show("shareFallback");
+              });
+            }}
+          >
+            {t("openWith")}
+          </Button>
+        )}
       <details className="advanced">
         <summary>{t("protocolOptions")}</summary>
         <div className="setupGrid">
@@ -403,7 +429,10 @@ export function Connect({ s, ask, go }: PageProps) {
               )}
               {options.map((n) => (
                 <option value={n.id} key={n.id}>
-                  {n.region || n.name} · {n.name} · {n.rate / 100}×
+                  {bilingual(n.display_name, n.display_en) ||
+                    n.region ||
+                    n.name}{" "}
+                  · {n.name} · {n.rate / 100}×
                 </option>
               ))}
             </select>
@@ -660,7 +689,7 @@ export function Subscriptions(props: PageProps) {
             "action",
           ]}
           rows={(s.locations ?? []).map((x) => [
-            x.name,
+            bilingual(x.display_name, x.display_en) || x.name,
             x.region || "—",
             x.carrier || "—",
             x.rate / 100 + "×",
@@ -697,7 +726,7 @@ export function Subscriptions(props: PageProps) {
                 ask({
                   title: "profileIssue",
                   action: "profile",
-                  hint: t("deviceWarning"),
+                  hint: t("diagnosticInfo"),
                   fields: [pass],
                   data: { node: x.id, device, kind: format },
                   after: (v) => {

@@ -17,8 +17,8 @@ const deliverable = `n.enrolled and not n.revoked and not n.maintenance and n.ru
  and n.heartbeat>now()-interval '45 seconds' and n.checked>now()-interval '45 seconds'
  and n.reachable and n.applied=n.revision and (n.retired_at is null or n.retired_at>now())
  and (n.capacity=0 or n.capacity*1048576>
- (select coalesce(sum(raw_bytes),0) from measured_usage where node=n.id and happened>=date_trunc('month',now()))+
- (select coalesce(sum(octets),0) from transfers where node=n.id and completed is null and expires>now()))`
+ (select coalesce(sum(raw_bytes),0) from measured_usage where node=n.id and happened>=xp_node_start(n.reset_day,now()))+
+ (select coalesce(sum(octets),0) from transfers where node=n.id and claimed>=xp_node_start(n.reset_day,now()) and completed is null and (expires>now() or batch like 'stream-%')))`
 
 func (r *request) endpoint(name string, port int) string {
 	if r.edge != "" {
@@ -91,7 +91,7 @@ func (r *request) readFeed(secret string) M {
  and (select count(*) from devices x where x.uid=d.uid and x.id<=d.id)<=s.devices
  and not exists(select 1 from incidents i where i.uid=d.uid and (i.status in ('restricted','upheld') or (i.status='appealed' and i.decision<>'')))`,
 		hash(secret), hash(accessKey(secret))).Scan(&uid, &device, &group, &tier, &quota, &units, &speed, &end, &until, &start, &stream, &reusable, &uploaded) == nil)
-	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build,n.native_key,n.native_sid,coalesce(n.native_ready and n.heartbeat>=(select issued from devices where id=$5),false) from nodes n
+	rows, err := r.tx.QueryContext(r.ctx, `select n.id,n.name,n.port,n.rate,n.region,n.carrier,n.latency,n.build,n.native_key,n.native_sid,n.display_name,n.display_en,n.xray_ready,n.box_ready,coalesce(n.heartbeat>=(select issued from devices where id=$5),false) from nodes n
  where xp_route(n,$1,$4) and ($2='' or n.name=any(string_to_array($2,','))) and n.rate<=$3::bigint and `+deliverable+` order by n.priority,n.id`, group, r.edge, quota*104857600-units, tier, device)
 	check(err)
 	defer rows.Close()
@@ -101,22 +101,26 @@ func (r *request) readFeed(secret string) M {
 		var name, region, carrier, build string
 		var port int
 		var pub, sid string
-		var ready bool
+		var ready, xr, box bool
+		var label, en string
 		var latency *int
-		check(rows.Scan(&id, &name, &port, &rate, &region, &carrier, &latency, &build, &pub, &sid, &ready))
+		check(rows.Scan(&id, &name, &port, &rate, &region, &carrier, &latency, &build, &pub, &sid, &label, &en, &xr, &box, &ready))
 		sni := "xp.test"
 		if r.gateway != nil {
 			sni = name
 		}
-		nodes = append(nodes, M{"native": ready && stream && reusable && build == coreBuild && pub != "", "pub": pub, "sid": sid, "sni": sni, "id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency, "multi": stream && reusable && (build == multiBuild || build == coreBuild), "stream": stream && (build == "0.5.0" || build == "0.6.0" || build == multiBuild || build == coreBuild)})
+		nodes = append(nodes, M{"display": label, "displayEn": en, "xray": xr, "box": box, "native": ready && stream && reusable && (build == coreBuild || build == previousCore) && pub != "", "pub": pub, "sid": sid, "sni": sni, "id": id, "name": name, "endpoint": r.endpoint(name, port), "rate": rate, "region": region, "carrier": carrier, "latency": latency, "multi": stream && reusable && (build == multiBuild || (build == coreBuild || build == previousCore)), "stream": stream && (build == "0.5.0" || build == "0.6.0" || build == multiBuild || (build == coreBuild || build == previousCore))})
 	}
 	check(rows.Err())
 	require(len(nodes) > 0, 409, "offline")
 	if r.action == "feed" {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'feed')", uid, nodes[0]["id"])
 	}
+	var brand, mode string
+	var hours int
+	check(r.row("select name,profile_mode,refresh_hours from settings").Scan(&brand, &mode, &hours))
 	if r.action == "" {
-		r.profileHeaders(units, uploaded, quota, until)
+		r.profileHeaders(units, uploaded, quota, until, brand, hours)
 	}
-	return M{"level": tier, "version": 2, "device": device, "token": accessKey(secret), "nodes": nodes, "quota_mib": quota, "weighted_bytes": units, "upload_bytes": uploaded / 100, "used_hundredths": float64(units) / 1048576, "remaining_hundredths": float64(quota*104857600-units) / 1048576, "speed": speed, "cycle_start": start, "expires": end, "paid_until": until}
+	return M{"brand": brand, "mode": mode, "hours": hours, "level": tier, "version": 2, "device": device, "token": accessKey(secret), "nodes": nodes, "quota_mib": quota, "weighted_bytes": units, "upload_bytes": uploaded / 100, "used_hundredths": float64(units) / 1048576, "remaining_hundredths": float64(quota*104857600-units) / 1048576, "speed": speed, "cycle_start": start, "expires": end, "paid_until": until}
 }

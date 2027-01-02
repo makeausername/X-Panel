@@ -202,7 +202,7 @@ func (c *companion) packet(ctx context.Context, token, dir string, n int, send f
 	if ctx.Err() != nil || streamBacklog(c.dir) >= 100 {
 		return false
 	}
-	grant, err := agent.Post("stream", c.key, agent.Report{Token: token, Direction: dir, Bytes: int64(n)})
+	grant, err := agent.Post("stream", c.key, agent.Report{Transport: "udp", Token: token, Direction: dir, Bytes: int64(n)})
 	if err != nil || !validStreamBatch(grant.Batch) {
 		return false
 	}

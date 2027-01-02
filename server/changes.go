@@ -8,36 +8,38 @@ import (
 )
 
 // All local quotes use the order's currency and UTC billing boundaries.
-func (r *request) quote(p store.Plan) (kind string, amount int64, parent, cycle any) {
+func (r *request) quote(p store.Plan) (kind string, amount, credit int64, parent, cycle any) {
 	u := r.me.ID
 	var active, oid, price, months, quota, speed, devices int64
 	var currency, group string
-	var level int32
+	var level, reset int32
 	var starts, ends, until, anchor time.Time
 	err := r.row(`select plan,oid,currency,group_name,starts,ends,paid_until,cycle_start,
- (effective->>'price')::bigint,(effective->>'months')::int,(effective->>'quota')::bigint,speed,devices,coalesce((effective->>'level')::int,0) from active_service where uid=$1`, u).Scan(&active, &oid, &currency, &group, &starts, &ends, &until, &anchor, &price, &months, &quota, &speed, &devices, &level)
+ (effective->>'price')::bigint,(effective->>'months')::int,(effective->>'quota')::bigint,speed,devices,coalesce((effective->>'level')::int,0),coalesce((effective->>'reset_day')::int,0) from active_service where uid=$1`, u).Scan(&active, &oid, &currency, &group, &starts, &ends, &until, &anchor, &price, &months, &quota, &speed, &devices, &level, &reset)
 	if err == sql.ErrNoRows {
 		require(!p.Addon, 409, "limit")
-		return "subscription", p.Price, nil, nil
+		return "subscription", p.Price, 0, nil, nil
 	}
 	check(err)
-	require(p.Addon || p.Level >= level, 409, "otherplan")
+	require(p.Addon || (p.Level >= level && p.ResetDay == reset), 409, "otherplan")
 	if p.ID == active && !p.Addon {
 		// A catalog edit must not silently downgrade an early renewal.
 		require(p.Currency == currency && group == p.GroupName && int64(p.Months) == months &&
 			p.Quota >= quota && int64(p.Speed) >= speed && int64(p.Devices) >= devices, 409, "otherplan")
-		return "subscription", p.Price, nil, nil
+		return "subscription", p.Price, 0, nil, nil
 	}
 	require(currency == p.Currency && group == p.GroupName, 409, "otherplan")
 	if p.Addon {
-		return "pack", p.Price, oid, anchor
+		return "pack", p.Price, 0, oid, anchor
 	}
 	require(p.Price > price && int64(p.Months) == months && p.Quota >= quota && int64(p.Speed) >= speed && int64(p.Devices) >= devices && ends.Equal(until), 409, "otherplan")
 	require(r.count("select count(*) from orders where parent=$1 and kind='upgrade' and status='paid'", oid) == 0, 409, "otherplan")
 	// Whole remaining minutes, rounded up to a cent. Bounded by catalog limits.
 	m := max(1, int64(time.Until(ends)/time.Minute))
 	total := max(1, int64(ends.Sub(starts)/time.Minute))
-	return "upgrade", max(1, ((p.Price-price)*m+total-1)/total), oid, anchor
+	m = min(m, total)
+	due := max(1, ((p.Price-price)*m+total-1)/total)
+	return "upgrade", due, (p.Price*m+total-1)/total - due, oid, anchor
 }
 func (r *request) validateTarget(id, uid, plan int64, kind string) {
 	if kind == "subscription" {
@@ -60,7 +62,7 @@ func (r *request) reconcile() {
 	valid(f.Note != "")
 	var uid, amount int64
 	var currency, status string
-	check(r.row("select uid,amount,currency,status from orders where id=$1 for update", f.ID).Scan(&uid, &amount, &currency, &status))
+	check(r.row("select uid,amount-part_paid,currency,status from orders where id=$1 for update", f.ID).Scan(&uid, &amount, &currency, &status))
 	ref := "exception-" + fmt.Sprint(f.ID)
 	if r.action == "extra" {
 		require(status == "paid" || status == "closed", 409, "conflict")

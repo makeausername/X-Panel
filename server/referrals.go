@@ -36,9 +36,12 @@ func (r *request) inviter() any {
 	require(code != "" && (!required || inviteCode.MatchString(code)), 403, "inviteRequired")
 	var uid int64
 	legacy, _ := strconv.ParseInt(code, 10, 64)
-	err := r.row("select id from accounts where role='user' and not suspended and (invite_code=$1 or (legacy_invite and id=$2)) for share", code, legacy).Scan(&uid)
+	err := r.row("select id from accounts where role='user' and not suspended and (invite_code=$1 or (legacy_invite and id=$2)) for update", code, legacy).Scan(&uid)
 	require(err != sql.ErrNoRows, 403, "inviteRequired")
 	check(err)
+	require(r.count(`select count(*) from accounts a cross join settings s where a.id=$1
+ and (s.invite_days=0 or coalesce(a.invite_since,a.created)+s.invite_days*interval '1 day'>now())
+ and (s.invite_limit=0 or (select count(*) from accounts i where i.invited_by=a.id and i.created>=coalesce(a.invite_since,a.created))<s.invite_limit)`, uid) == 1, 403, "inviteRequired")
 	return uid
 }
 
@@ -47,6 +50,9 @@ func (r *request) referralState(d M) {
 	var code string
 	check(r.row("select coalesce(invite_code,'') from accounts where id=$1", u).Scan(&code))
 	d["inviteCode"] = code
+	d["invitation"] = r.list(`select x.used, x.until_date,(x.until_date is null or x.until_date>now()) and (x.maximum=0 or x.used<x.maximum) as active from
+ (select s.invite_limit maximum, case when s.invite_days>0 then coalesce(a.invite_since,a.created)+s.invite_days*interval '1 day' end until_date,
+ (select count(*) from accounts i where i.invited_by=a.id and i.created>=coalesce(a.invite_since,a.created)) used from accounts a cross join settings s where a.id=$1) x`, u)
 	d["referralDays"] = r.list(`select date(a.created at time zone s.timezone) as day,count(*) as joined,
     count(*) filter(where exists(select 1 from orders o where o.uid=a.id and o.status='paid' and o.amount>0 and o.kind='subscription')) as converted
     from accounts a cross join settings s where a.invited_by=$1 group by 1 order by 1 desc limit 31`, u)

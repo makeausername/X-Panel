@@ -13,7 +13,7 @@ func integrationAction(area, action string) bool {
 	}
 	if area == "user" {
 		switch action {
-		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "claimDays", "revokeDevice", "redeem", "checkin", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
+		case "register", "reset", "closure", "ticket", "appeal", "profile", "feed", "rotateInvite", "claimDays", "revokeDevice", "redeem", "checkin", "quote", "deposit", "requestRefund", "order", "cancel", "balance", "device", "remove", "credential":
 			return true
 		}
 	}
@@ -22,7 +22,7 @@ func integrationAction(area, action string) bool {
 			return true
 		}
 		switch action {
-		case "testCode", "nodeAccess", "shareGroups", "metadata", "cloneNode", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
+		case "testCode", "businessPolicy", "reconcileStream", "nodeAccess", "shareGroups", "metadata", "cloneNode", "renewNode", "catalog", "batch", "issue", "voidCard", "declineRefund", "settings", "registration", "payments", "plan", "publish", "suspend", "tag", "staff", "disableStaff", "refund", "credit", "article", "articleState", "coupon", "toggleCoupon", "campaign", "node", "maintenance", "revoke", "reconfigure", "incident", "decide", "asset", "snippet", "assetState", "assign", "branding", "rollbackBrand", "policySettings", "schedule", "job", "retryMail", "testDelivery":
 			return true
 		}
 	}

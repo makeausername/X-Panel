@@ -21,6 +21,13 @@ func (r *request) adminCommand() M {
 		return r.testCode()
 	case "validateSite", "saveSite", "publishSite", "restoreSite":
 		return r.editSite()
+	case "reconcileStream":
+		return r.reviewStream()
+	case "businessPolicy":
+		allowed(r.can("ops"))
+		r.reauth()
+		valid(f.Days >= 0 && f.Days <= 3650 && f.Remaining >= 0 && f.Remaining <= 100000 && f.Hours >= 1 && f.Hours <= 168 && (f.Kind == "region" || f.Kind == "select"))
+		r.exec("update settings set invite_limit=$1,invite_days=$2,profile_mode=$3,refresh_hours=$4", f.Remaining, f.Days, f.Kind, f.Hours)
 	case "nodeAccess", "shareGroups", "metadata", "cloneNode", "renewNode":
 		return r.manageNode()
 	case "catalog", "batch", "issue", "voidCard", "declineRefund":
@@ -64,12 +71,13 @@ func (r *request) adminCommand() M {
 	case "plan":
 		allowed(r.can("ops"))
 		valid(f.Level == nil || (*f.Level >= 0 && *f.Level <= 65535))
-		valid(f.Price > 0 && f.Price <= 100000000 && f.Name != "" && f.En != "" && (f.Currency == "CNY" || f.Currency == "USD") && (f.Months == 1 || f.Months == 3 || f.Months == 12) && f.Quota > 0 && f.Quota < 1e9 && f.Speed > 0 && f.Speed <= 1e6 && f.Devices > 0 && f.Devices <= 1000 && safeCode.MatchString(f.Group))
+		valid(f.ResetDay == nil || (*f.ResetDay >= -1 && *f.ResetDay <= 31))
+		valid(f.Price > 0 && f.Price <= 100000000 && f.Name != "" && f.En != "" && (f.Currency == "CNY" || f.Currency == "USD") && (f.Months == 1 || f.Months == 3 || f.Months == 6 || f.Months == 12) && f.Quota > 0 && f.Quota < 1e9 && f.Speed > 0 && f.Speed <= 1e6 && f.Devices > 0 && f.Devices <= 1000 && safeCode.MatchString(f.Group))
 		if f.ID == 0 {
-			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name,addon,level) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::int,0)) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.Addon, f.Level)
+			id := r.count("insert into plans(name,en,price,currency,months,quota,devices,speed,group_name,addon,level,reset_day) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::int,0),coalesce($12::int,0)) returning id", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.Addon, f.Level, f.ResetDay)
 			return M{"id": id}
 		}
-		require(r.exec("update plans set name=$1,en=$2,price=$3,currency=$4,months=$5,quota=$6,devices=$7,speed=$8,group_name=$9,level=coalesce($12::int,level),revision=revision+1 where id=$10 and revision=$11", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.ID, f.Revision, f.Level) == 1, 409, "changed")
+		require(r.exec("update plans set name=$1,en=$2,price=$3,currency=$4,months=$5,quota=$6,devices=$7,speed=$8,group_name=$9,level=coalesce($12::int,level),reset_day=coalesce($13::int,reset_day),revision=revision+1 where id=$10 and revision=$11", f.Name, f.En, f.Price, f.Currency, f.Months, f.Quota, f.Devices, f.Speed, f.Group, f.ID, f.Revision, f.Level, f.ResetDay) == 1, 409, "changed")
 	case "publish":
 		allowed(r.can("ops"))
 		valid(r.exec("update plans set active=$1,revision=revision+1 where id=$2", f.Enabled, f.ID) == 1)
@@ -148,7 +156,7 @@ func (r *request) adminCommand() M {
 			valid(safeCode.MatchString(f.Group))
 			valid(r.exec("update nodes set group_name=$1,shared_groups='',revision=revision+1 where id=$2 and not revoked", f.Group, f.ID) == 1)
 		case "revoke":
-			require(r.count("select count(*) from transfers where node=$1 and completed is null and expires>now()", f.ID) == 0, 409, "conflict")
+			require(r.count("select count(*) from transfers where node=$1 and completed is null and (expires>now() or batch like 'stream-%')", f.ID) == 0, 409, "conflict")
 			r.reauth()
 			require(r.count("select count(*) from samples where node=$1", f.ID) == 0, 409, "conflict")
 			valid(r.exec("update nodes set revoked=true where id=$1 and name<>'Local 01' and not revoked", f.ID) == 1)

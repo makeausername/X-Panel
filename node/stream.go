@@ -344,3 +344,29 @@ func flushStreams(dir, key string) {
 		}
 	}
 }
+
+func inflight(dir string) []string {
+	names, _ := filepath.Glob(filepath.Join(dir, "stream-*.inflight"))
+	var out []string
+	for _, n := range names {
+		b := strings.TrimSuffix(filepath.Base(n), ".inflight")
+		if validStreamBatch(b) {
+			out = append(out, b)
+			if len(out) == 128 {
+				break
+			}
+		}
+	}
+	return out
+}
+func clearConfirmed(dir string, pending, confirmed []string) {
+	known := map[string]bool{}
+	for _, b := range pending {
+		known[b] = true
+	}
+	for _, b := range confirmed {
+		if known[b] && validStreamBatch(b) {
+			_ = os.Remove(filepath.Join(dir, b+".inflight"))
+		}
+	}
+}

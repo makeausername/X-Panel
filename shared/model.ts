@@ -15,6 +15,9 @@ export interface Account {
   created: string;
 }
 export interface Plan {
+  reset_day?: number;
+  upgrade_credit?: number;
+  before_coupon?: number;
   category: string;
   category_en: string;
   segment: string;
@@ -38,6 +41,7 @@ export interface Plan {
   revision: number;
 }
 export interface Order {
+  part_paid: number;
   kind: string;
   id: number;
   uid: number;
@@ -50,6 +54,7 @@ export interface Order {
   coupon: string;
 }
 export interface Service {
+  effective?: Plan;
   billed?: number;
   anchor_day: number;
   oid: number;
@@ -94,6 +99,12 @@ export interface NodeInfo {
   min_level: number;
   all_groups: boolean;
   native_ready: boolean;
+  display_name: string;
+  display_en: string;
+  reset_day: number;
+  xray_ready: boolean;
+  box_ready: boolean;
+  connections: number | null;
   native_enabled: boolean;
   maintenance: boolean;
   revoked: boolean;
@@ -183,6 +194,30 @@ export interface State {
     decision: string;
     updated: string;
   }[];
+  rollups?: {
+    dimension: string;
+    bucket: string;
+    bytes: number;
+    billed: number;
+    uploaded: number;
+    downloaded: number;
+    batches: number;
+  }[];
+  lifecycle?: { id: number; expired: string }[];
+  unconfirmed?: {
+    node: number;
+    batch: string;
+    device: number;
+    uid: number;
+    rate: number;
+    claimed: string;
+    octets: number;
+    transport: string;
+    direction: string;
+    reviewer: number | null;
+    review_note: string;
+    delivered: number | null;
+  }[];
   traffic?: {
     day: string;
     node: number;
@@ -217,6 +252,10 @@ export interface State {
     stream?: boolean;
     multi?: boolean;
     native_enabled?: boolean;
+    display_name: string;
+    display_en: string;
+    xray_ready: boolean;
+    box_ready: boolean;
     available: boolean;
     id: number;
     name: string;
@@ -277,6 +316,10 @@ export interface State {
   time: string;
   me?: Account[];
   settings: {
+    invite_limit: number;
+    invite_days: number;
+    refresh_hours: number;
+    profile_mode: string;
     notice_version: number;
     branding: {
       headline?: string;
@@ -356,6 +399,7 @@ export interface State {
     reusable?: boolean;
   }[];
   inviteCode?: string;
+  invitation?: { used: number; until_date: string | null; active: boolean }[];
   conversions?: number;
   referralDays?: { day: string; joined: number; converted: number }[];
   rewardTotals?: { currency: string; total: number }[];
@@ -392,6 +436,8 @@ export interface State {
 }
 export type Body = Record<string, string | number | boolean>;
 export type Result = {
+  amount?: number;
+  credit?: number;
   url?: string;
   nodes?: { id: number; name: string; endpoint: string; stream?: boolean }[];
   endpoint?: string;

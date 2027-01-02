@@ -58,6 +58,9 @@ var groupSchema string
 //go:embed migrations/013_levels.sql
 var levelSchema string
 
+//go:embed migrations/014_business.sql
+var businessSchema string
+
 //go:embed migrations/005_metering.sql
 var meteringSchema string
 
@@ -81,6 +84,8 @@ type request struct {
 	session             string
 }
 type fields struct {
+	Confirmed  *int64
+	Unresolved []string
 	Design     string
 	Bytes      int64
 	Direction  string
@@ -90,6 +95,10 @@ type fields struct {
 	CpuMs, DiskFree                  int64
 	Known                            map[int64]string
 	Level                            *int
+	ResetDay                         *int
+	DisplayName, DisplayEn           *string
+	XraySet, BoxSet, Transport       string
+	Connections, Hours               int
 	NativeKey, NativeSID, AppliedSet string
 
 	Port, Latency, Memory, Backlog int64
@@ -387,7 +396,7 @@ func (a *app) upkeep(ctx context.Context) {
 				`WITH closed AS (UPDATE alerts a SET resolved=now() FROM nodes n WHERE a.node=n.id AND resolved IS NULL AND (n.revoked OR (n.running AND n.backlog<80 AND n.heartbeat>now()-interval '45 seconds' AND n.reachable AND n.checked>now()-interval '45 seconds')) RETURNING a.node)
   INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'alertClosed',s.channels,a.lang,closed.node::text FROM closed CROSS JOIN accounts a CROSS JOIN settings s WHERE a.role in ('tech','owner') and not a.suspended`,
 				"delete from sessions where expires<=now()", "delete from mailbox where expires<=now()",
-				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon)
+				`WITH old AS (UPDATE orders SET status='closed' WHERE status='pending' AND created<now()-interval '30 minutes' RETURNING coupon,uid,id,part_paid,currency), released AS (INSERT INTO ledger(uid,oid,kind,amount,currency,note) SELECT uid,id,'return',part_paid,currency,'expired' FROM old WHERE part_paid>0)
   UPDATE coupons SET remaining=remaining+x.n FROM (SELECT coupon,count(*) n FROM old GROUP BY coupon) x WHERE code=x.coupon`,
 				`WITH soon AS (INSERT INTO reminders SELECT uid,oid FROM periods WHERE NOT revoked AND ends BETWEEN now() AND now()+interval '3 days' AND NOT EXISTS(SELECT 1 FROM periods p WHERE p.uid=periods.uid AND NOT p.revoked AND p.ends>periods.ends) ON CONFLICT DO NOTHING RETURNING uid,oid), added AS (INSERT INTO events(uid,kind,message) SELECT uid,'expiring',oid::text FROM soon RETURNING uid,message)
   INSERT INTO outbox(uid,kind,channel,lang,message) SELECT a.id,'expiring',s.channels,a.lang,x.message FROM added x JOIN accounts a ON a.id=x.uid CROSS JOIN settings s`,

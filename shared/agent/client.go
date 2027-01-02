@@ -19,8 +19,12 @@ type Sample struct {
 	Happened string
 }
 type Report struct {
-	Bytes                                  int64  `json:",omitempty"`
-	Name                                   string `json:"name,omitempty"`
+	Transport                              string   `json:",omitempty"`
+	Unresolved                             []string `json:",omitempty"`
+	XraySet, BoxSet                        string   `json:",omitempty"`
+	Connections                            int      `json:",omitempty"`
+	Bytes                                  int64    `json:",omitempty"`
+	Name                                   string   `json:"name,omitempty"`
 	Known                                  map[int64]string
 	CpuMs, DiskFree                        int64
 	Port, Latency, Memory, Backlog, Device int64
@@ -42,6 +46,7 @@ type User struct {
 type Native struct{ Raw, Vision, Proof string }
 
 type Config struct {
+	Resolved    []string `json:",omitempty"`
 	Native      []Native `json:",omitempty"`
 	NativeSet   string   `json:",omitempty"`
 	Scope       int64    `json:",omitempty"`

@@ -41,6 +41,7 @@ func (r *request) claim(identity string, stream bool) M {
 	allowed(r.row("select id,rate,capacity from nodes where digest=$1 and enrolled and not maintenance and not revoked and running and heartbeat>now()-interval '45 seconds' and (retired_at is null or retired_at>now()) for update", hash(identity)).Scan(&node, &rate, &capacity) == nil)
 	require(r.count("select count(*) from nodes n where id=$1 and "+deliverable, node) == 1, 409, "offline")
 	var uid, speed, available int64
+	var cycle time.Time
 	var transportKey string
 	if stream && len(f.Token) != 32 {
 		uid, f.Device, transportKey = r.transportAuth(f.Token, node)
@@ -49,9 +50,9 @@ func (r *request) claim(identity string, stream bool) M {
 	} else {
 		allowed(r.row("select a.id from accounts a join devices d on d.uid=a.id left join credentials c on c.uid=a.id where d.id=$2 and coalesce(d.profile_digest,c.digest)=$1 and not a.suspended for update of a,d", hash(f.Token), f.Device).Scan(&uid) == nil)
 	}
-	allowed(r.row("select speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, node, f.Device).Scan(&speed, &available) == nil)
+	allowed(r.row("select cycle_start,speed,((quota*100-units)*1048576)::bigint from measured_service s where uid=$1 and exists(select 1 from nodes n where n.id=$2 and xp_route(n,s.group_name,coalesce((s.effective->>'level')::int,0))) and exists(select 1 from devices d where d.uid=s.uid and d.id=$3 and (select count(*) from devices x where x.uid=s.uid and x.id<=d.id)<=s.devices)", uid, node, f.Device).Scan(&cycle, &speed, &available) == nil)
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", uid) == 0)
-	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and completed is null and expires>now()", uid)
+	pending := r.count("select coalesce(sum(octets::bigint*rate),0)::bigint from transfers where uid=$1 and claimed>=$2 and completed is null and (expires>now() or batch like 'stream-%')", uid, cycle)
 	room := (available - pending) / rate
 	if capacity > 0 {
 		room = min(room, capacity*1048576-r.nodeLoad(node))
@@ -68,24 +69,40 @@ func (r *request) claim(identity string, stream bool) M {
 		}
 		prefix = "stream-"
 		f.Bytes = min(f.Bytes, room)
-		require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) < 32, 409, "busyTransfer")
+		require(r.count("select count(*) from transfers where uid=$1 and completed is null and (expires>now() or batch like 'stream-%')", uid) < 32, 409, "busyTransfer")
 	} else {
 		require(room >= f.Bytes, 409, "limit")
-		require(r.count("select count(*) from transfers where uid=$1 and completed is null and expires>now()", uid) == 0, 409, "busyTransfer")
+		require(r.count("select count(*) from transfers where uid=$1 and completed is null and (expires>now() or batch like 'stream-%')", uid) == 0, 409, "busyTransfer")
 	}
 	batch := prefix + random(16)
-	r.exec("insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,direction,octets) values($1,$2,$3,$4,$5,$6,1,now()+interval '2 minutes',now(),$7,$8)", hash(batch), batch, node, uid, f.Device, rate, f.Direction, f.Bytes)
+	transport := "diagnostic"
+	if stream {
+		transport = "vless-ws"
+		if k, _, ok := strings.Cut(f.Token, ":"); ok {
+			transport = k + "-ws"
+			if k == "native" {
+				transport = "native-tcp"
+				if f.Transport == "udp" {
+					transport = "native-udp"
+				}
+			}
+		}
+	}
+	r.exec("insert into transfers(token_hash,batch,node,uid,device,rate,mib,expires,claimed,direction,octets,transport) values($1,$2,$3,$4,$5,$6,1,now()+interval '2 minutes',now(),$7,$8,$9)", hash(batch), batch, node, uid, f.Device, rate, f.Direction, f.Bytes, transport)
 	if !stream {
 		r.exec("insert into accesses(uid,node,kind) values($1,$2,'transfer')", uid, node)
 	}
 	return M{"batch": batch, "speed": speed, "bytes": f.Bytes, "scope": uid}
 }
 func (r *request) nodeLoad(id int64) int64 {
-	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and completed is null and expires>now()))::bigint from measured_usage where node=$1 and happened>=date_trunc('month',now())", id)
+	return r.count("select (coalesce(sum(raw_bytes),0)+(select coalesce(sum(octets),0) from transfers where node=$1 and claimed>=xp_node_start((select reset_day from nodes where id=$1),now()) and completed is null and (expires>now() or batch like 'stream-%')))::bigint from measured_usage where node=$1 and happened>=xp_node_start((select reset_day from nodes where id=$1),now())", id)
 }
 func (r *request) finishTransfer(identity string) M {
 	var id int64
 	allowed(r.row("select id from nodes where digest=$1 and enrolled and not revoked for update", hash(identity)).Scan(&id) == nil)
+	return r.finishAtNode(id)
+}
+func (r *request) finishAtNode(id int64) M {
 	b := r.in.Batch
 	// Serialize settlement with claims from another node so that an in-flight
 	// reservation cannot disappear between reading used and reserved amounts.
@@ -121,10 +138,18 @@ func (r *request) profile() M {
 	allowed(r.count("select count(*) from incidents where uid=$1 and (status in ('restricted','upheld') or (status='appealed' and decision<>''))", u) == 0)
 	r.count("select id from accounts where id=$1 for update", u)
 	address := r.endpoint(name, port)
+	// A diagnostic must not rotate an existing subscription.
+	var nonce, feed, profileDigest string
+	allowed(r.row("select coalesce(feed_nonce,''),coalesce(feed_digest,''),coalesce(profile_digest,'') from devices where uid=$1 and id=$2 for update", u, f.Device).Scan(&nonce, &feed, &profileDigest) == nil)
 	token := random(32)
-	// Retire legacy account-wide profiles once, without invalidating sibling devices.
-	r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
-	require(r.exec("update devices set profile_digest=$1,feed_digest=null,stream_digest=null,feed_nonce=null,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
+	if feed != "" {
+		secret := r.downloadKey(u, f.Device, nonce)
+		token = accessKey(secret)
+		require(hash(secret) == feed && hash(token) == profileDigest, 409, "changed")
+	} else {
+		r.exec("update credentials set digest=$1,changed=now() where uid=$2", hash(random(32)), u)
+		require(r.exec("update devices set profile_digest=$1,issued=now() where uid=$2 and id=$3", hash(token), u, f.Device) == 1, 409, "changed")
+	}
 	r.exec("insert into accesses(uid,node,kind) values($1,$2,$3)", u, f.Node, f.Kind)
 	profile := M{"version": 1, "node": name, "endpoint": address, "device": f.Device, "token": token, "expires": ends.UTC().Format(time.RFC3339)}
 	raw, err := json.MarshalIndent(profile, "", "  ")
@@ -164,8 +189,15 @@ func (r *request) manageNode() M {
 		}
 		r.exec("update nodes set shared_groups=$1,revision=revision+1 where id=$2", strings.Join(names, ","), f.ID)
 	case "metadata":
-		valid(len(f.Region) <= 60 && len(f.Carrier) <= 80 && f.Rate >= 1 && f.Rate <= 10000 && f.Cost >= 0 && f.Cost <= 100000000 && f.Rank >= 0 && f.Rank <= 10000 && f.Capacity >= 0 && f.Capacity <= 1000000000 && f.Days >= 0 && f.Days <= 3650)
-		require(r.exec("update nodes set region=$1,carrier=$2,priority=$3,rate=$4,cost=$5,capacity=$6,retired_at=case when $7::int>0 then now()+$7*interval '1 day' end,revision=revision+1 where id=$8 and not revoked", f.Region, f.Carrier, f.Rank, f.Rate, f.Cost, f.Capacity, f.Days, f.ID) == 1, 409, "changed")
+		valid(f.ResetDay == nil || (*f.ResetDay >= 1 && *f.ResetDay <= 31))
+		for _, v := range []*string{f.DisplayName, f.DisplayEn} {
+			if v != nil {
+				valid(len(*v) <= 80 && !strings.ContainsAny(*v, "\r\n\t"))
+				*v = strings.TrimSpace(*v)
+			}
+		}
+		valid(!strings.ContainsAny(f.Region+f.Carrier, "\n\r\t") && len(f.Region) <= 60 && len(f.Carrier) <= 80 && f.Rate >= 1 && f.Rate <= 10000 && f.Cost >= 0 && f.Cost <= 100000000 && f.Rank >= 0 && f.Rank <= 10000 && f.Capacity >= 0 && f.Capacity <= 1000000000 && f.Days >= 0 && f.Days <= 3650)
+		require(r.exec("update nodes set display_name=coalesce($9,display_name),display_en=coalesce($10,display_en),reset_day=coalesce($11,reset_day),region=$1,carrier=$2,priority=$3,rate=$4,cost=$5,capacity=$6,retired_at=case when $7::int>0 then now()+$7*interval '1 day' end,revision=revision+1 where id=$8 and not revoked", f.Region, f.Carrier, f.Rank, f.Rate, f.Cost, f.Capacity, f.Days, f.ID, f.DisplayName, f.DisplayEn, f.ResetDay) == 1, 409, "changed")
 	case "cloneNode", "renewNode":
 		token := random(32)
 		if r.action == "cloneNode" {
@@ -173,9 +205,20 @@ func (r *request) manageNode() M {
 			id := r.count("insert into nodes(name,group_name,digest,expires,region,carrier,priority,rate,cost,capacity,min_level) select $1,group_name,$2,now()+interval '10 minutes',region,carrier,priority,rate,cost,capacity,min_level from nodes where id=$3 and not revoked returning id", f.Name, hash(token), f.ID)
 			return M{"secret": token, "id": id}
 		} else {
-			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,revoked=false,heartbeat=null,checked=null,port=0,running=false,revision=revision+1 where id=$2 and name<>'Local 01' and (not revoked or name=any(string_to_array($3,','))) and not exists(select 1 from transfers where node=$2 and completed is null and expires>now())", hash(token), f.ID, r.edge) == 1, 409, "changed")
+			require(r.exec("update nodes set digest=$1,expires=now()+interval '10 minutes',enrolled=false,revoked=false,heartbeat=null,checked=null,port=0,running=false,revision=revision+1 where id=$2 and name<>'Local 01' and (not revoked or name=any(string_to_array($3,','))) and not exists(select 1 from transfers where node=$2 and completed is null and (expires>now() or batch like 'stream-%'))", hash(token), f.ID, r.edge) == 1, 409, "changed")
 		}
 		return M{"secret": token}
 	}
 	return nil
+}
+
+func (r *request) reviewStream() M {
+	allowed(r.can("finance"))
+	r.reauth()
+	f := r.in
+	valid(f.Confirmed != nil && *f.Confirmed >= 0 && *f.Confirmed <= 1<<20 && len(strings.TrimSpace(f.Note)) > 0 && len(f.Note) <= 500 && strings.HasPrefix(f.Batch, "stream-"))
+	require(r.count("select count(*) from (select id from nodes where id=$1 for update) n", f.ID) == 1, 404, "missing")
+	require(r.exec("update transfers set reviewer=$3,review_note=$4 where node=$1 and batch=$2 and expires<=now() and completed is null and octets>=$5", f.ID, f.Batch, r.me.ID, strings.TrimSpace(f.Note), *f.Confirmed) == 1, 409, "conflict")
+	r.in.Bytes = *f.Confirmed
+	return r.finishAtNode(f.ID)
 }

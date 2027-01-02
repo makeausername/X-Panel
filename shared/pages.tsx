@@ -31,11 +31,31 @@ export function Orders({
   const finance = ["owner", "finance"].includes(s.me![0].role);
   const actions = (o: Order) => {
     const data = { id: o.id };
-    const hint = fmtID(o.id) + " · " + money(o.amount, o.currency);
+    const due = o.amount - (o.part_paid ?? 0);
+    const hint = fmtID(o.id) + " · " + money(due, o.currency);
     return (
       <div className="actions">
         {!admin && o.status === "pending" && (
           <>
+            {due > 1 &&
+              (s.wallet ?? []).some(
+                (x) => x.currency === o.currency && x.balance > 0,
+              ) && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    ask({
+                      title: "deposit",
+                      action: "deposit",
+                      data: { id: o.id, key: crypto.randomUUID() },
+                      hint: t("depositHelp") + " / " + hint,
+                      fields: [["amount", "cents", undefined, "number"]],
+                    })
+                  }
+                >
+                  {t("deposit")}
+                </Button>
+              )}
             {(s.integration
               ? ["balance", "cancel"]
               : ["pay", "balance", "delay", "cancel"]
@@ -206,6 +226,24 @@ export function Orders({
                 </small>
               </div>
               <strong>{money(o.amount, o.currency)}</strong>
+              {!!o.snapshot.upgrade_credit && (
+                <small>
+                  {t("upgradeCredit")}{" "}
+                  {money(o.snapshot.upgrade_credit, o.currency)}
+                </small>
+              )}
+              {!!o.part_paid && (
+                <small>
+                  {t("walletPart")} {money(o.part_paid, o.currency)}
+                  {o.status === "pending" && (
+                    <>
+                      {" "}
+                      / {t("dueNow")}{" "}
+                      {money(o.amount - o.part_paid, o.currency)}
+                    </>
+                  )}
+                </small>
+              )}
               <Badge label={o.status} />
               {!brief && actions(o)}
             </div>

@@ -39,7 +39,7 @@ func (r *request) checkout() M {
 	f := r.in
 	var amount int64
 	var currency, status string
-	allowed(r.row("select amount,currency,status from orders where id=$1 and uid=$2 for update", f.ID, r.me.ID).Scan(&amount, &currency, &status) == nil)
+	allowed(r.row("select amount-part_paid,currency,status from orders where id=$1 and uid=$2 for update", f.ID, r.me.ID).Scan(&amount, &currency, &status) == nil)
 	ref := "sandbox-" + strconv.FormatInt(f.ID, 10)
 	if r.action == "intent" {
 		require(status == "pending", 409, "closed")

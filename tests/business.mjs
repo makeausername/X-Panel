@@ -59,7 +59,18 @@ if ((await admin("login", { ...owner, code: otp(secret) }, 0)).error) {
   await wait(31000);
   await admin("login", { ...owner, code: otp(secret) });
 }
-const config = (await admin()).policySettings[0];
+const original = await admin();
+const config = original.policySettings[0],
+  policy = original.settings[0];
+const rules = (values = {}) =>
+  admin("businessPolicy", {
+    ...pw,
+    kind: policy.profile_mode,
+    hours: policy.refresh_hours,
+    remaining: policy.invite_limit,
+    days: policy.invite_days,
+    ...values,
+  });
 const setPolicy = (options = {}) =>
   admin("policySettings", {
     ...pw,
@@ -73,7 +84,7 @@ const setPolicy = (options = {}) =>
     channel: config.channels,
     ...options,
   });
-const signup = async (ref = "", bad = "") => {
+const signup = async (ref = "", bad = "", denied = false) => {
   const c = client(),
     email = randomUUID() + "@example.invalid",
     password = randomUUID();
@@ -89,7 +100,7 @@ const signup = async (ref = "", bad = "") => {
       .at(-1),
   };
   if (bad) await c("register", { ...data, ref: bad }, 403);
-  await c("register", data);
+  await c("register", data, denied ? 403 : 200);
   return { c, password };
 };
 const eventually = async (fn) => {
@@ -211,7 +222,21 @@ try {
   await pull("x".repeat(64), 403);
   await pull(firstFeed.secret, 403);
   assert.equal(firstFeed.device, device);
+  const probe = await user("profile", {
+    password,
+    device,
+    node: feed.nodes[0].id,
+    kind: "json",
+  });
   const sub = await pull();
+  assert.ok(sub.token === probe.token);
+  await rules({ kind: "region", hours: 8 });
+  const live = await fetch(feed.url + "?format=mihomo-live", {
+    headers: { Authorization: "Bearer " + feed.secret },
+  });
+  assert.equal(live.status, 200);
+  assert.ok((await live.text()).includes("28800"));
+  await rules();
   assert.ok(sub.token !== feed.secret && sub.token === (await pull()).token);
   assert.equal(sub.device, device);
   assert.equal(sub.nodes[0].endpoint, "http://127.0.0.1:4286/content");
@@ -293,7 +318,64 @@ try {
   console.log(
     "PASS service level snapshot, implicit downgrade denied and legacy edit",
   );
-  const replay = await verifyStreams({ feed, user, eventually, device });
+  async function review(batch, checkHeld) {
+    const decision = {
+      id: feed.nodes[0].id,
+      batch,
+      confirmed: 0,
+      note: "isolated test, no bytes written",
+      ...pw,
+    };
+    await admin("reconcileStream", decision, 409);
+    const { Client } = await import("pg");
+    const db = new Client({
+      host: "127.0.0.1",
+      port: 55835,
+      user: "xpanel",
+      database: "postgres",
+      password: readFileSync(dir + "pg.txt", "utf8").trim(),
+    });
+    await db.connect();
+    try {
+      const edge = await db.query(
+        "select xp_node_start(31,'2024-02-29 00:00:00+00')='2024-02-29 00:00:00+00' and xp_node_start(31,'2023-03-15 00:00:00+00')='2023-02-28 00:00:00+00' ok",
+      );
+      assert.ok(edge.rows[0].ok);
+      assert.equal(
+        (
+          await db.query(
+            "update transfers set expires=now()-interval '1 second' where batch=$1 and node=$2 and completed is null",
+            [batch, decision.id],
+          )
+        ).rowCount,
+        1,
+      );
+    } finally {
+      await db.end();
+    }
+    await checkHeld();
+    assert.ok((await admin()).unconfirmed.some((x) => x.batch === batch));
+    await admin("reconcileStream", { ...decision, confirmed: undefined }, 400);
+    await admin("reconcileStream", decision);
+    await admin("reconcileStream", decision, 409);
+    assert.ok(
+      (await admin()).unconfirmed.find((x) => x.batch === batch).reviewer,
+    );
+    console.log(
+      "PASS month-end, overdue reservation, finance evidence and conflict",
+    );
+  }
+  const replay = await verifyStreams({
+    feed,
+    user,
+    eventually,
+    device,
+    review,
+  });
+  const roll = (await user()).rollups;
+  assert.ok(roll.some((x) => x.dimension === "hourUTC" && x.bytes > 0));
+  assert.ok(roll.some((x) => x.dimension === "protocol" && x.billed > 0));
+  assert.ok(!roll.some((x) => x.dimension === "user"));
   await user("revokeDevice", { password, device });
   await user("feed", { device, password, kind: "resume" }, 403);
   await replay();
@@ -305,6 +387,60 @@ try {
   console.log(
     "PASS subscription refresh, access isolation, upload/download, daily totals and revocation",
   );
+  await rules({ remaining: 1, days: 1 });
+  await parent("rotateInvite", { password: parentPW });
+  const fresh = (await parent()).inviteCode;
+  const { c: buyer } = await signup(fresh);
+  await signup(fresh, "", true);
+  assert.equal((await parent()).invitation[0].active, false);
+  await parent("rotateInvite", { password: parentPW });
+  const buyerID = (await buyer()).me[0].id;
+  await admin("credit", {
+    id: buyerID,
+    amount: 6000,
+    currency: "USD",
+    note: "isolated wallet",
+    ...pw,
+  });
+  const half = await admin("plan", {
+    ...update,
+    id: 0,
+    months: 6,
+    resetDay: -1,
+  });
+  const preview = await buyer("quote", { id: half.id, revision: 1 });
+  assert.equal(preview.amount, 1234);
+  const buy = () =>
+    buyer("order", { id: half.id, revision: 1, key: randomUUID() });
+  const bill = await buy(),
+    part = { ...bill, key: randomUUID(), amount: 123 };
+  await user("deposit", part, 403);
+  await Promise.all([buyer("deposit", part), buyer("deposit", part)]);
+  await buyer("deposit", { ...part, amount: 122 }, 409);
+  const funds = async () =>
+    (await buyer()).wallet.find((x) => x.currency === "USD").balance;
+  assert.equal(await funds(), 5877);
+  assert.equal((await buyer()).services.length, 0);
+  await buyer("cancel", bill);
+  await buyer("deposit", part);
+  assert.equal(await funds(), 6000);
+  for (const channel of ["pay", "balance"]) {
+    const next = await buy();
+    await buyer("deposit", { ...next, amount: 400, key: randomUUID() });
+    if (channel === "pay")
+      assert.equal((await buyer("intent", next)).amount, 834);
+    await buyer(channel, next);
+    const active = (await buyer()).services[0];
+    assert.equal(active.effective.reset_day, -1);
+    assert.equal(active.cycle_start, active.starts);
+    await admin("refund", { ...next, note: "reverse instalment", ...pw });
+    await admin("refund", { ...next, note: "duplicate", ...pw });
+    assert.equal(await funds(), 6000);
+  }
+  console.log(
+    "PASS diagnostic preservation, policy, reports, six months, partial wallet replay, mixed refunds",
+  );
 } finally {
+  await rules();
   await setPolicy();
 }

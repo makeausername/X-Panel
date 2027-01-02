@@ -11,8 +11,8 @@ import (
 // ordinary user state, logs or the durable agent snapshot.
 func (r *request) nativeSync(id int64, paused bool) ([]agent.Native, string) {
 	f := r.in
-	if f.Build != coreBuild || f.NativeKey == "" {
-		r.exec("update nodes set native_key='',native_sid='',native_ready=false where id=$1 and native_key<>''", id)
+	if (f.Build != previousCore && f.Build != coreBuild) || f.NativeKey == "" {
+		r.exec("update nodes set native_key='',native_sid='',native_ready=false,xray_ready=false,box_ready=false where id=$1 and native_key<>''", id)
 		return nil, ""
 	}
 	pub, e := base64.RawURLEncoding.DecodeString(f.NativeKey)
@@ -49,10 +49,24 @@ func (r *request) nativeSync(id int64, paused bool) ([]agent.Native, string) {
 	raw, err := json.Marshal(clients)
 	check(err)
 	set := hash(string(raw))
-	ready := !paused && set == f.AppliedSet
-	r.exec("update nodes set native_key=$1,native_sid=$2,native_ready=$3 where id=$4", f.NativeKey, f.NativeSID, ready, id)
+	xr, box := coreStatus(f.Build, set, f.AppliedSet, f.XraySet, f.BoxSet, paused)
+	ready := xr && box
+	r.exec("update nodes set native_key=$1,native_sid=$2,native_ready=$3,xray_ready=$5,box_ready=$6 where id=$4", f.NativeKey, f.NativeSID, ready, id, xr, box)
 	if ready {
 		return nil, set
 	}
 	return clients, set
+}
+
+func coreStatus(build, want, both, xray, box string, paused bool) (bool, bool) {
+	if paused || len(want) != 64 {
+		return false, false
+	}
+	switch build {
+	case previousCore:
+		return both == want, both == want
+	case coreBuild:
+		return xray == want, box == want
+	}
+	return false, false
 }

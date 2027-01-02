@@ -50,18 +50,24 @@ func syncOnce(path, key string) error {
 		known = agent.Inventory(s.Users)
 	}
 	cpu, free := resources(filepath.Dir(path))
-	build := "0.8.0"
+	build := "0.9.0"
 	public, short, applied := runtimeStatus()
+	var xr, box string
+	if side != nil {
+		xr, box = side.running(), side.compat.running()
+	}
 	if os.Getenv("XP_LINK") == "https" {
 		port = 443
 	}
-	cfg, err := agent.Post("node", key, agent.Report{Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
+	pending := inflight(filepath.Dir(path))
+	cfg, err := agent.Post("node", key, agent.Report{Unresolved: pending, Name: os.Getenv("XP_EDGE_HOST"), NativeKey: public, NativeSID: short, AppliedSet: applied, XraySet: xr, BoxSet: box, Connections: len(slots), Known: known, CpuMs: cpu, DiskFree: free, Build: build, Memory: int64(mem.Alloc), Port: int64(port), Backlog: int64(len(queued(filepath.Dir(path))) + streamBacklog(filepath.Dir(path))), Sample: s.Pending, Revision: s.Revision, Running: true})
 	if err != nil {
 		return err
 	}
 	if cfg.Revision < s.Revision || cfg.Revision == 0 || cfg.Ack != s.Pending.Batch {
 		return errors.New("version/ack mismatch")
 	}
+	clearConfirmed(filepath.Dir(path), pending, cfg.Resolved)
 	users, err := agent.Apply(s.Users, cfg)
 	if err != nil {
 		return err

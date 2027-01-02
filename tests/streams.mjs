@@ -174,7 +174,13 @@ async function runCore(exe, kind, text, udp) {
   }
 }
 
-export async function verifyStreams({ feed, user, eventually, device }) {
+export async function verifyStreams({
+  feed,
+  user,
+  eventually,
+  device,
+  review,
+}) {
   const read = async (format, status = 200, ua = "XP") => {
     const res = await fetch(feed.url + "?format=" + format, {
       headers: { Authorization: "Bearer " + feed.secret, "User-Agent": ua },
@@ -390,7 +396,16 @@ export async function verifyStreams({ feed, user, eventually, device }) {
     claims.reduce((n, x) => n + (x.bytes ?? 0), 0),
     free,
   );
-  for (const claim of claims.filter((x) => x.status === 200)) {
+  const valid = claims.filter((x) => x.status === 200);
+  // Artificial ageing is limited to this synthetic batch on the local fixture.
+  const first = valid[0];
+  await review(first.batch, async () =>
+    assert.equal(
+      (await sync("stream", { token: id.toString("hex"), bytes: 1 })).status,
+      409,
+    ),
+  );
+  for (const claim of valid) {
     const zero = { batch: claim.batch, bytes: 0 };
     assert.equal((await sync("complete", zero)).status, 200);
     assert.equal((await sync("complete", zero)).status, 200);

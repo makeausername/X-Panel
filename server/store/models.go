@@ -26,4 +26,5 @@ type Plan struct {
 	PerUser    int32
 	Trial      bool
 	Level      int32
+	ResetDay   int32
 }

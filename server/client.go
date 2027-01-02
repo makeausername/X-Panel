@@ -47,7 +47,7 @@ func renderClient(nodes []M, opt clientOptions, secret string, device int64, met
 			port, err = strconv.Atoi(u.Port())
 			check(err)
 		}
-		tag := fmt.Sprintf("XP-%d", node["id"])
+		tag := nodeTitle(node)
 		names = append(names, tag)
 		if proto == "vision" || proto == "reality" {
 			entry, link := nativeEntry(format, proto, secret, tag, host, node)
@@ -157,7 +157,8 @@ func renderClient(nodes []M, opt clientOptions, secret string, device int64, met
 		check(err)
 		return data, "yaml"
 	case "mihomo":
-		data, err = yaml.Marshal(M{"mixed-port": 2080, "allow-lan": false, "bind-address": "127.0.0.1", "mode": "rule", "log-level": "silent", "proxies": entries, "proxy-groups": []M{{"name": "XP", "type": "select", "proxies": names}}, "rules": []string{"MATCH,XP"}})
+		mode, _ := metadata["mode"].(string)
+		data, err = yaml.Marshal(M{"mixed-port": 2080, "allow-lan": false, "bind-address": "127.0.0.1", "mode": "rule", "log-level": "silent", "proxies": entries, "proxy-groups": selectorGroups(nodes, mode, "", names), "rules": []string{"MATCH,XP"}})
 		check(err)
 		return data, "yaml"
 	case "sing-box":
@@ -188,10 +189,13 @@ func (r *request) exportClient(data M, opt clientOptions, secret string) {
 	var body []byte
 	var ext string
 	if format == "mihomo-live" {
-		body = liveProfile(data["nodes"].([]M), r.portalOrigin(), secret, data["device"].(int64), opt.suffix())
+		body = liveProfile(data["nodes"].([]M), r.portalOrigin(), secret, data["device"].(int64), opt.suffix(), data["hours"].(int), data["mode"].(string))
 		ext = "yaml"
 	} else {
 		metadata := M{}
+		if format == "mihomo" {
+			metadata["mode"] = data["mode"]
+		}
 		if format == "json" || format == "sip008" {
 			used, total := data["weighted_bytes"].(int64)/100, data["quota_mib"].(int64)*1048576
 			metadata["bytes_used"] = used
@@ -200,7 +204,7 @@ func (r *request) exportClient(data M, opt clientOptions, secret string) {
 				up := data["upload_bytes"].(int64)
 				metadata["version"] = 4
 				metadata["class"] = data["level"]
-				metadata["sub_name"] = "X-Panel"
+				metadata["sub_name"] = data["brand"]
 				metadata["class_expire_date"] = data["paid_until"]
 				metadata["total_traffic"] = total
 				metadata["used_upload_traffic"] = up
@@ -218,4 +222,21 @@ func (r *request) clientResponse(data M, format, ext string, body []byte) {
 	r.c.Header("Cache-Control", "private, no-store")
 	r.c.Header("X-Subscription-Expires", data["paid_until"].(time.Time).UTC().Format(time.RFC3339))
 	r.c.Data(200, "application/octet-stream", body)
+}
+
+func nodeTitle(node M) string {
+	parts := []string{}
+	for _, k := range []string{"display", "displayEn"} {
+		if v, _ := node[k].(string); v != "" && (len(parts) == 0 || parts[0] != v) {
+			parts = append(parts, v)
+		}
+	}
+	if len(parts) == 0 {
+		for _, k := range []string{"region", "carrier"} {
+			if v, _ := node[k].(string); v != "" && !strings.ContainsAny(v, "\n\r") {
+				parts = append(parts, v)
+			}
+		}
+	}
+	return strings.Join(append(parts, fmt.Sprintf("XP-%d", node["id"])), " · ")
 }

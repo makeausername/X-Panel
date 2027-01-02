@@ -305,6 +305,8 @@ export function Fields({ fields }: { fields: Field[] }) {
                   "category",
                   "categoryEn",
                   "region",
+                  "displayName",
+                  "displayEn",
                   "carrier",
                   "icon",
                   "headline",

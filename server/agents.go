@@ -45,7 +45,7 @@ func (r *request) syncAgent(kind string) M {
 		var paused bool
 		allowed(r.row("select id,revision,maintenance from nodes where digest=$1 and enrolled and not revoked for update", hash(token)).Scan(&id, &rev, &paused) == nil)
 		valid(f.Revision >= 0 && f.Revision <= rev)
-		valid(f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
+		valid(f.Connections >= 0 && f.Connections <= 65535 && f.CpuMs >= 0 && f.DiskFree >= 0 && len(f.Known) <= 1000 && len(f.Build) < 50 && f.Memory >= 0 && f.Backlog >= 0)
 		if r.edge != "" {
 			valid(f.Port == 443 && f.Batch == "")
 			allowed(r.count("select count(*) from nodes where id=$1 and name=$2", id, r.reportHost()) == 1)
@@ -56,7 +56,7 @@ func (r *request) syncAgent(kind string) M {
 				allowed(int(f.Port) == r.localPort(2))
 			}
 		}
-		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7,cpu_ms=$8,disk_free=$9 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog, f.CpuMs, f.DiskFree)
+		r.exec("update nodes set heartbeat=now(),running=$1,applied=$2,build=$4,port=$5,memory=$6,backlog=$7,connections=case when $4='0.9.0' then $10::int end,cpu_ms=$8,disk_free=$9 where id=$3", f.Running, f.Revision, id, f.Build, f.Port, f.Memory, f.Backlog, f.CpuMs, f.DiskFree, f.Connections)
 		paused = paused || r.count("select count(*) from nodes where id=$1 and retired_at<=now()", id) > 0
 		capacity := r.count("select capacity from nodes where id=$1", id)
 		if capacity > 0 && r.nodeLoad(id) >= capacity*1048576 {
@@ -81,7 +81,19 @@ func (r *request) syncAgent(kind string) M {
 		delta := len(f.Known) > 0
 		changed, removed := agent.Changes(users, f.Known)
 		native, set := r.nativeSync(id, paused)
-		return M{"native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "removed": removed,
+		valid(len(f.Unresolved) <= 128)
+		var resolved []string
+		if len(f.Unresolved) > 0 {
+			for _, b := range f.Unresolved {
+				valid(strings.HasPrefix(b, "stream-") && len(b) == 39 && !strings.Contains(b, ","))
+			}
+			var matches []struct{ Batch string }
+			check(json.Unmarshal(r.list("select batch from transfers where node=$1 and completed is not null and batch=any(string_to_array($2,','))", id, strings.Join(f.Unresolved, ",")), &matches))
+			for _, m := range matches {
+				resolved = append(resolved, m.Batch)
+			}
+		}
+		return M{"resolved": resolved, "native": native, "nativeSet": set, "revision": rev, "maintenance": paused, "ack": f.Batch, "users": changed, "delta": delta, "removed": removed,
 			"samples": r.list("select id::text batch,uid,mib,happened from samples where node=$1 order by id limit 1", id)}
 	default:
 		valid(false)

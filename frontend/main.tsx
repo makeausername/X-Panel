@@ -19,6 +19,7 @@ import {
 import { mount, Globe } from "../shared/app";
 import {
   Button,
+  call,
   Badge,
   Table,
   Panel,
@@ -40,6 +41,27 @@ import type { PageProps, Plan, Service } from "../shared/model";
 function resetDate(a: Service) {
   const begin = new Date(a.starts),
     dt = new Date(a.cycle_start);
+  const d = a.effective?.reset_day ?? 0;
+  if (d === -1) return a.ends;
+  if (d > 0) {
+    const now = +dt;
+    dt.setUTCHours(0, 0, 0, 0);
+    const advance = () =>
+      dt.setUTCDate(
+        Math.min(
+          d,
+          new Date(
+            Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0),
+          ).getUTCDate(),
+        ),
+      );
+    if (advance() <= now) {
+      dt.setUTCDate(1);
+      dt.setUTCMonth(dt.getUTCMonth() + 1);
+      advance();
+    }
+    return new Date(Math.min(+dt, +new Date(a.ends))).toISOString();
+  }
   dt.setUTCDate(1);
   dt.setUTCMonth(dt.getUTCMonth() + 1);
   dt.setUTCDate(
@@ -58,6 +80,7 @@ function Portal(props: PageProps) {
     brand = s.settings[0],
     a = s.services?.[0],
     plan = s.plans.find((p) => p.id === a?.plan);
+  const link = s.invitation?.[0];
   const [term, find] = useState("");
   const [platform, choose] = useState("Windows");
   const note = bilingual(brand.notice, brand.notice_en),
@@ -69,7 +92,32 @@ function Portal(props: PageProps) {
       : (a.billed ?? a.used) >= a.quota
         ? "exhausted"
         : "active";
-  const orderPlan = (p: Plan) =>
+  const [priceError, warn] = useState("");
+  const [pricing, requestPrice] = useState(false);
+  const orderPlan = async (p: Plan) => {
+    warn("");
+    let offer = "";
+    if (a && !p.addon && a.plan !== p.id) {
+      requestPrice(true);
+      try {
+        const preview = await call("quote", { id: p.id, revision: p.revision });
+        offer =
+          t("upgradeCredit") +
+          " " +
+          money(preview.credit ?? 0, p.currency) +
+          " / " +
+          t("dueNow") +
+          " " +
+          money(preview.amount ?? 0, p.currency) +
+          "\n";
+      } catch (e) {
+        warn(e instanceof Error ? e.message : t("failed"));
+        return;
+      } finally {
+        requestPrice(false);
+      }
+    }
+
     ask({
       title: p.addon
         ? "pack"
@@ -80,6 +128,7 @@ function Portal(props: PageProps) {
           : "buy",
       action: "order",
       hint:
+        offer +
         bilingual(p.name, p.en) +
         " · " +
         (p.trial ? t("trial") : money(p.price, p.currency)) +
@@ -97,6 +146,7 @@ function Portal(props: PageProps) {
       },
       after: () => go("orders"),
     });
+  };
   const wallet = (
     <Stats
       items={
@@ -141,6 +191,15 @@ function Portal(props: PageProps) {
                 </strong>
                 <small>
                   {p.addon ? t("pack") : p.months + " " + t("month")}
+                  {!p.addon && !!p.reset_day && (
+                    <small>
+                      {" "}
+                      /{" "}
+                      {p.reset_day === -1
+                        ? t("wholeTerm")
+                        : t("resetUTC") + " " + p.reset_day}
+                    </small>
+                  )}
                 </small>
                 {(p.addon
                   ? [dataSize(p.quota), t("packHint")]
@@ -156,7 +215,12 @@ function Portal(props: PageProps) {
                   </p>
                 ))}
                 <Button
-                  disabled={me.suspended || !brand.payments || (p.addon && !a)}
+                  disabled={
+                    pricing ||
+                    me.suspended ||
+                    !brand.payments ||
+                    (p.addon && !a)
+                  }
                   onClick={() => orderPlan(p)}
                 >
                   {t(
@@ -173,6 +237,7 @@ function Portal(props: PageProps) {
               </section>
             ))}
           </div>
+          {priceError && <p role="alert">{priceError}</p>}
           {!s.plans.length && <p className="empty">{t("empty")}</p>}
           {!brand.payments && <p role="alert">{t("channel")}</p>}
         </>
@@ -348,7 +413,22 @@ function Portal(props: PageProps) {
                   "% · " +
                   t(brand.first_only ? "firstRewardHint" : "rewardInfo")}
             </p>
-            {s.inviteCode && brand.registration && (
+            {link && brand.registration && (
+              <p>
+                {brand.invite_limit > 0 && (
+                  <span>
+                    {t("codeUsage")} {link.used} / {brand.invite_limit}{" "}
+                  </span>
+                )}
+                {link.until_date && (
+                  <span>
+                    {t("codeEnds")} {date(link.until_date)}
+                  </span>
+                )}
+                {!link.active && <strong> {t("codeSpent")}</strong>}
+              </p>
+            )}
+            {s.inviteCode && link?.active !== false && brand.registration && (
               <>
                 <details className="advanced">
                   <summary>{t("inviteQR")}</summary>

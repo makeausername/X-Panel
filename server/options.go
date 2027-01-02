@@ -50,7 +50,7 @@ func parseOptions(raw, ua string) clientOptions {
 func (o clientOptions) filter(nodes []M) []M {
 	var out []M
 	for _, n := range nodes {
-		if (o.proto == "reality" || o.proto == "vision") && n["native"] != true {
+		if (o.proto == "reality" || o.proto == "vision") && (n["native"] != true || !engineAvailable(n, o.format)) {
 			continue
 		}
 		if n["stream"] == true && (o.node == 0 || n["id"] == o.node) && (o.proto == "vless" || n["multi"] == true) {
@@ -69,4 +69,11 @@ func (o clientOptions) suffix() string {
 		s += "&node=" + strconv.FormatInt(o.node, 10)
 	}
 	return s
+}
+
+func engineAvailable(n M, format string) bool {
+	if format == "mihomo" || format == "mihomo-live" || format == "provider" {
+		return n["box"] == true
+	}
+	return n["xray"] == true
 }
